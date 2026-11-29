@@ -713,13 +713,13 @@ export class SoccerEngine {
 
         if (!this.isHumanTeamPlayer(carrier.team)) {
           const ballSpeed = Math.hypot(this.ball.vel.x, this.ball.vel.y);
-          if (ballSpeed < 4 && carrier.kickCooldown <= 0) {
+          if (ballSpeed < 20 && carrier.kickCooldown <= 0) {
             const teammates = carrier.team === 'team1' ? this.team1 : this.team2;
             const forwardDirX = carrier.team === 'team1' ? 1 : -1;
             const receiver = executeDirectedPass(carrier, teammates, this.ball, forwardDirX, 0);
             if (!receiver) {
               this.ball.possessedByPlayerId = null;
-              this.ball.vel.x = forwardDirX * 190;
+              this.ball.vel.x = forwardDirX * 210;
               this.ball.vel.y = 0;
               carrier.kickCooldown = 0.25;
             }
