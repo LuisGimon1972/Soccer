@@ -136,12 +136,12 @@ const difficultyLabel = computed(() => {
 <style scoped>
 .soccer-hud {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  width: 960px;
-  min-width: 960px;
+  width: 100%;
+  max-width: 960px;
   margin: 0 auto 10px;
   padding: 10px 14px;
   border-radius: 12px;
@@ -160,8 +160,7 @@ const difficultyLabel = computed(() => {
 .hud-group {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  flex-shrink: 0;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

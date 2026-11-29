@@ -56,15 +56,17 @@ defineExpose({
 <style scoped>
 .soccer-canvas-shell {
   position: relative;
-  width: 100%;
-  max-width: 960px;
-  aspect-ratio: 16 / 9;
+  width: min(960px, 100%);
+  aspect-ratio: 960 / 600;
+  max-height: 76dvh;
   margin: 0 auto;
   border-radius: 12px;
   overflow: hidden;
   background: #090d16;
   border: 1px solid rgba(148, 163, 184, 0.24);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+  box-sizing: border-box;
+  transform: none;
 }
 
 .soccer-canvas {

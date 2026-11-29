@@ -1,340 +1,347 @@
 <template>
-  <!-- Tela inicial / menu da partida -->
-  <div
-    v-if="!hud.running && !hud.paused && !hud.finished"
-    class="overlay-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="start-modal-title"
-  >
-    <div class="overlay-card start-compact">
-      <div class="header-row">
-        <span class="badge">4v4 ARCADE • HORIZONTAL PITCH</span>
-      </div>
-      <h1 id="start-modal-title" class="title compact-title">Soccer Evolution Game</h1>
-      <p class="subtitle compact-subtitle">
-        3 outfield + 1 GK per team • Non-contact referee • Fast arcade action
-      </p>
+  <Teleport to="body">
+    <!-- Menu inicial -->
+    <div
+      v-if="!hud.running && !hud.paused && !hud.finished"
+      class="menu-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="menu-start-title"
+    >
+      <div class="menu-card menu-card--start">
+        <div class="menu-header">
+          <span class="menu-badge">4v4 ARCADE • HORIZONTAL PITCH</span>
+        </div>
 
-      <div class="option-group compact-group">
-        <span class="option-label">GAME MODE</span>
-        <div class="option-row three-cols">
-          <button
-            type="button"
-            class="choice-btn sm"
-            :class="{ active: currentMode === 'pve' }"
-            :aria-pressed="currentMode === 'pve'"
-            @click="emit('select-mode', 'pve')"
-          >
-            Human vs AI
+        <h1 id="menu-start-title" class="menu-title menu-title--start">Soccer Evolution Game</h1>
+        <p class="menu-subtitle menu-subtitle--start">
+          3 outfield + 1 GK per team • Non-contact referee • Fast arcade action
+        </p>
+
+        <!-- Modo de jogo -->
+        <div class="menu-block">
+          <span class="menu-label">GAME MODE</span>
+          <div class="menu-row-3">
+            <button
+              type="button"
+              class="menu-option-btn"
+              :class="{ 'is-active': currentMode === 'pve' }"
+              :aria-pressed="currentMode === 'pve'"
+              @click="emit('select-mode', 'pve')"
+            >
+              Human vs AI
+            </button>
+            <button
+              type="button"
+              class="menu-option-btn"
+              :class="{ 'is-active': currentMode === 'pvp' }"
+              :aria-pressed="currentMode === 'pvp'"
+              @click="emit('select-mode', 'pvp')"
+            >
+              Human vs Human
+            </button>
+            <button
+              type="button"
+              class="menu-option-btn"
+              :class="{ 'is-active': currentMode === 'tournament' }"
+              :aria-pressed="currentMode === 'tournament'"
+              @click="emit('select-mode', 'tournament')"
+            >
+              Torneo (4)
+            </button>
+          </div>
+        </div>
+
+        <!-- Prévia do torneio -->
+        <div v-if="currentMode === 'tournament'" class="menu-tournament-preview">
+          <div class="menu-tournament-title">MATA-MATA • 4 PARTICIPANTES</div>
+          <template v-if="hud.tournament?.matches?.length">
+            <div class="menu-tournament-list">
+              <span v-for="m in hud.tournament.matches" :key="m.id">
+                {{ m.label }}: {{ m.homeName }}
+                {{
+                  m.homeScore !== null && m.awayScore !== null
+                    ? `(${m.homeScore}-${m.awayScore})`
+                    : 'vs'
+                }}
+                {{ m.awayName }}
+              </span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="menu-tournament-list">
+              <span>SF1: TITAN UNITED vs P1</span>
+              <span>SF2: ATLAS (FILA 3) vs P1</span>
+              <span>FINAL: FILA 0 (AMARELO) vs P1 → Campeão</span>
+            </div>
+          </template>
+        </div>
+
+        <!-- Dificuldade da IA -->
+        <div class="menu-block">
+          <span class="menu-label">
+            AI DIFFICULTY{{ currentMode === 'pvp' ? ' • N/A IN PVP' : '' }}
+          </span>
+          <div class="menu-row-3">
+            <button
+              type="button"
+              class="menu-option-btn"
+              :class="{ 'is-active': currentDifficulty === 'easy' }"
+              :disabled="currentMode === 'pvp'"
+              :aria-pressed="currentDifficulty === 'easy'"
+              @click="emit('select-difficulty', 'easy')"
+            >
+              Easy
+            </button>
+            <button
+              type="button"
+              class="menu-option-btn"
+              :class="{ 'is-active': currentDifficulty === 'medium' }"
+              :disabled="currentMode === 'pvp'"
+              :aria-pressed="currentDifficulty === 'medium'"
+              @click="emit('select-difficulty', 'medium')"
+            >
+              Medium
+            </button>
+            <button
+              type="button"
+              class="menu-option-btn"
+              :class="{ 'is-active': currentDifficulty === 'hard' }"
+              :disabled="currentMode === 'pvp'"
+              :aria-pressed="currentDifficulty === 'hard'"
+              @click="emit('select-difficulty', 'hard')"
+            >
+              Hard
+            </button>
+          </div>
+        </div>
+
+        <!-- Duração da partida -->
+        <div class="menu-block">
+          <span class="menu-label">
+            MATCH DURATION • {{ Math.round(currentDuration / 60) }} MIN
+          </span>
+          <div class="menu-row-3">
+            <button
+              type="button"
+              class="menu-option-btn"
+              :class="{ 'is-active': currentDuration === 60 }"
+              :aria-pressed="currentDuration === 60"
+              @click="emit('select-duration', 60)"
+            >
+              1 min
+            </button>
+            <button
+              type="button"
+              class="menu-option-btn"
+              :class="{ 'is-active': currentDuration === 180 }"
+              :aria-pressed="currentDuration === 180"
+              @click="emit('select-duration', 180)"
+            >
+              3 min
+            </button>
+            <button
+              type="button"
+              class="menu-option-btn"
+              :class="{ 'is-active': currentDuration === 300 }"
+              :aria-pressed="currentDuration === 300"
+              @click="emit('select-duration', 300)"
+            >
+              5 min
+            </button>
+          </div>
+        </div>
+
+        <!-- Controles e regras -->
+        <div class="menu-info-row">
+          <div class="menu-info-box">
+            <strong>
+              {{
+                currentMode === 'pvp'
+                  ? 'Controls (Blue P1 • Red P2)'
+                  : 'Controls (Red P1 • Blue AI)'
+              }}
+            </strong>
+            <span>
+              WASD/Arrows Move • Space Kick • X/C or R-Shift Pass • Shift Sprint • Q/E/Ctrl Switch
+            </span>
+          </div>
+          <div class="menu-info-box">
+            <strong>Rules</strong>
+            <span>
+              {{
+                currentMode === 'tournament'
+                  ? 'Knockout bracket (4 teams). Tie at full time = Golden Goal.'
+                  : 'Goal conceded = center kickoff. Referee stays clear of play.'
+              }}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="menu-btn-primary menu-btn-primary--start"
+          @click="handlePlayClick"
+        >
+          {{ currentMode === 'tournament' ? 'Start Torneo' : 'Play Match' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Modal de pausa -->
+    <div
+      v-else-if="hud.paused && !hud.finished"
+      class="menu-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="menu-pause-title"
+    >
+      <div class="menu-card menu-card--modal">
+        <span class="menu-badge">
+          {{ hud.tournament?.active ? hud.tournament.stageLabel : 'PAUSED' }}
+        </span>
+        <h2 id="menu-pause-title" class="menu-title">Match Paused</h2>
+        <p class="menu-subtitle">
+          Score: P1 {{ hud.player1Score }} - {{ hud.player2Score }} {{ opponentLabel }}
+        </p>
+
+        <div class="menu-stack">
+          <button type="button" class="menu-btn-primary" @click="emit('resume-match')">
+            Resume Match
           </button>
-          <button
-            type="button"
-            class="choice-btn sm"
-            :class="{ active: currentMode === 'pvp' }"
-            :aria-pressed="currentMode === 'pvp'"
-            @click="emit('select-mode', 'pvp')"
-          >
-            Human vs Human
+          <button type="button" class="menu-btn-secondary" @click="emit('restart-match')">
+            Restart Match
           </button>
-          <button
-            type="button"
-            class="choice-btn sm"
-            :class="{ active: currentMode === 'tournament' }"
-            :aria-pressed="currentMode === 'tournament'"
-            @click="emit('select-mode', 'tournament')"
-          >
-            Torneo (4)
-          </button>
+          <button type="button" class="menu-btn-ghost" @click="emit('exit-menu')">Main Menu</button>
         </div>
       </div>
+    </div>
 
-      <div v-if="currentMode === 'tournament'" class="tournament-preview">
-        <div class="tournament-preview-title">MATA-MATA • 4 PARTICIPANTES</div>
-        <template v-if="hud.tournament?.matches?.length">
-          <div class="tournament-bracket-mini">
-            <span v-for="m in hud.tournament.matches" :key="m.id">
-              {{ m.label }}: {{ m.homeName }}
-              {{
-                m.homeScore !== null && m.awayScore !== null
-                  ? `(${m.homeScore}-${m.awayScore})`
-                  : 'vs'
-              }}
+    <!-- Modal de fim de jogo -->
+    <div
+      v-else-if="hud.finished"
+      class="menu-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="menu-end-title"
+    >
+      <div class="menu-card menu-card--modal" :class="{ 'is-victory': hud.victory }">
+        <span class="menu-badge">
+          {{ hud.tournament ? hud.tournament.stageLabel : 'FULL TIME' }}
+        </span>
+
+        <div v-if="hud.victory" class="menu-trophy-stage">
+          <div class="menu-confetti-layer" aria-hidden="true">
+            <span class="menu-confetti mc1" />
+            <span class="menu-confetti mc2" />
+            <span class="menu-confetti mc3" />
+            <span class="menu-confetti mc4" />
+            <span class="menu-confetti mc5" />
+            <span class="menu-confetti mc6" />
+            <span class="menu-confetti mc7" />
+            <span class="menu-confetti mc8" />
+          </div>
+
+          <div class="menu-trophy-glow" aria-hidden="true">
+            <svg viewBox="0 0 96 96" width="84" height="84">
+              <defs>
+                <linearGradient :id="gradientId" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#fef08a" />
+                  <stop offset="48%" stop-color="#eab308" />
+                  <stop offset="100%" stop-color="#a16207" />
+                </linearGradient>
+              </defs>
+
+              <path
+                d="M24 26 H14 C14 42 22 49 31 50"
+                fill="none"
+                :stroke="`url(#${gradientId})`"
+                stroke-width="6"
+                stroke-linecap="round"
+              />
+              <path
+                d="M72 26 H82 C82 42 74 49 65 50"
+                fill="none"
+                :stroke="`url(#${gradientId})`"
+                stroke-width="6"
+                stroke-linecap="round"
+              />
+              <path
+                d="M26 20 H70 L64 52 C62 61 55 65 48 65 C41 65 34 61 32 52 Z"
+                :fill="`url(#${gradientId})`"
+                stroke="#fef9c3"
+                stroke-width="2"
+              />
+              <path d="M36 26 H43 L40 53 H35 Z" fill="rgba(255, 255, 255, 0.35)" />
+              <rect x="43" y="65" width="10" height="13" :fill="`url(#${gradientId})`" />
+              <rect
+                x="28"
+                y="78"
+                width="40"
+                height="9"
+                rx="3"
+                fill="#1e293b"
+                stroke="#facc15"
+                stroke-width="2.5"
+              />
+            </svg>
+          </div>
+        </div>
+
+        <h2 id="menu-end-title" class="menu-title" :class="{ 'is-victory-title': hud.victory }">
+          {{ endTitle }}
+        </h2>
+
+        <div class="menu-final-score">
+          <span>P1 {{ hud.player1Score }}</span>
+          <span class="menu-score-dash">-</span>
+          <span>{{ hud.player2Score }} {{ opponentLabel }}</span>
+        </div>
+
+        <div v-if="hud.tournament?.matches?.length" class="menu-tournament-results">
+          <div v-for="m in hud.tournament.matches" :key="m.id" class="menu-match-row">
+            <span class="menu-match-stage">{{ m.label }}</span>
+            <span class="menu-match-teams">
+              {{ m.homeName }}
+              <strong>
+                {{
+                  m.homeScore !== null && m.awayScore !== null
+                    ? `${m.homeScore}x${m.awayScore}`
+                    : 'vs'
+                }}
+              </strong>
               {{ m.awayName }}
             </span>
           </div>
-        </template>
-        <template v-else>
-          <div class="tournament-bracket-mini">
-            <span>SF1: TITAN UNITED vs P1</span>
-            <span>SF2: ATLAS (FILA 3) vs P1</span>
-            <span>FINAL: FILA 0 (AMARELO) vs P1 → Campeão</span>
-          </div>
-        </template>
-      </div>
-
-      <div class="option-group compact-group">
-        <span class="option-label">
-          AI DIFFICULTY{{ currentMode === 'pvp' ? ' • N/A IN PVP' : '' }}
-        </span>
-        <div class="option-row three-cols">
-          <button
-            type="button"
-            class="choice-btn sm"
-            :class="{ active: currentDifficulty === 'easy' }"
-            :disabled="currentMode === 'pvp'"
-            :aria-pressed="currentDifficulty === 'easy'"
-            @click="emit('select-difficulty', 'easy')"
-          >
-            Easy
-          </button>
-          <button
-            type="button"
-            class="choice-btn sm"
-            :class="{ active: currentDifficulty === 'medium' }"
-            :disabled="currentMode === 'pvp'"
-            :aria-pressed="currentDifficulty === 'medium'"
-            @click="emit('select-difficulty', 'medium')"
-          >
-            Medium
-          </button>
-          <button
-            type="button"
-            class="choice-btn sm"
-            :class="{ active: currentDifficulty === 'hard' }"
-            :disabled="currentMode === 'pvp'"
-            :aria-pressed="currentDifficulty === 'hard'"
-            @click="emit('select-difficulty', 'hard')"
-          >
-            Hard
-          </button>
         </div>
-      </div>
 
-      <div class="option-group compact-group">
-        <span class="option-label">
-          MATCH DURATION • {{ Math.round(currentDuration / 60) }} MIN
-        </span>
-        <div class="option-row three-cols">
+        <div class="menu-best-diff">Best Goal Difference: {{ formattedBestDiff }}</div>
+
+        <div class="menu-stack">
           <button
+            v-if="hud.tournament?.canAdvanceNextMatch"
             type="button"
-            class="choice-btn sm"
-            :class="{ active: currentDuration === 60 }"
-            :aria-pressed="currentDuration === 60"
-            @click="emit('select-duration', 60)"
+            class="menu-btn-primary"
+            @click="emit('advance-tournament')"
           >
-            1 min
+            Next Torneo Match
           </button>
           <button
+            v-else-if="currentMode === 'tournament'"
             type="button"
-            class="choice-btn sm"
-            :class="{ active: currentDuration === 180 }"
-            :aria-pressed="currentDuration === 180"
-            @click="emit('select-duration', 180)"
+            class="menu-btn-primary"
+            @click="emit('start-tournament')"
           >
-            3 min
+            Play New Torneo
           </button>
-          <button
-            type="button"
-            class="choice-btn sm"
-            :class="{ active: currentDuration === 300 }"
-            :aria-pressed="currentDuration === 300"
-            @click="emit('select-duration', 300)"
-          >
-            5 min
+          <button v-else type="button" class="menu-btn-primary" @click="emit('restart-match')">
+            Play Again
           </button>
+          <button type="button" class="menu-btn-ghost" @click="emit('exit-menu')">Main Menu</button>
         </div>
-      </div>
-
-      <div class="info-grid compact-grid">
-        <div class="info-box compact-box">
-          <strong>
-            {{
-              currentMode === 'pvp' ? 'Controls (Blue P1 • Red P2)' : 'Controls (Red P1 • Blue AI)'
-            }}
-          </strong>
-          <span>
-            WASD/Arrows Move • Space Kick • X/C or R-Shift Pass • Shift Sprint • Q/E/Ctrl Switch
-          </span>
-        </div>
-        <div class="info-box compact-box">
-          <strong>Rules</strong>
-          <span>
-            {{
-              currentMode === 'tournament'
-                ? 'Knockout bracket (4 teams). Tie at full time = Golden Goal.'
-                : 'Goal conceded = center kickoff. Referee stays clear of play.'
-            }}
-          </span>
-        </div>
-      </div>
-
-      <button type="button" class="primary-btn compact-cta" @click="handlePlayClick">
-        {{ currentMode === 'tournament' ? 'Start Torneo' : 'Play Match' }}
-      </button>
-    </div>
-  </div>
-
-  <!-- Modal de pausa -->
-  <div
-    v-else-if="hud.paused && !hud.finished"
-    class="overlay-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="pause-modal-title"
-  >
-    <div class="overlay-card compact">
-      <div class="badge">
-        {{ hud.tournament?.active ? hud.tournament.stageLabel : 'PAUSED' }}
-      </div>
-      <h2 id="pause-modal-title" class="title">Match Paused</h2>
-      <p class="subtitle">
-        Score: P1 {{ hud.player1Score }} - {{ hud.player2Score }} {{ opponentLabel }}
-      </p>
-
-      <div class="stack-actions">
-        <button type="button" class="primary-btn" @click="emit('resume-match')">
-          Resume Match
-        </button>
-        <button type="button" class="secondary-btn" @click="emit('restart-match')">
-          Restart Match
-        </button>
-        <button type="button" class="ghost-btn" @click="emit('exit-menu')">Main Menu</button>
       </div>
     </div>
-  </div>
-
-  <!-- Modal de fim de jogo com taça dourada e confetes na vitória -->
-  <div
-    v-else-if="hud.finished"
-    class="overlay-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="end-modal-title"
-  >
-    <div class="overlay-card compact" :class="{ 'victory-card': hud.victory }">
-      <div class="badge">
-        {{ hud.tournament ? hud.tournament.stageLabel : 'FULL TIME' }}
-      </div>
-
-      <div v-if="hud.victory" class="victory-trophy-stage">
-        <div class="confetti-layer" aria-hidden="true">
-          <span class="confetti cf1" />
-          <span class="confetti cf2" />
-          <span class="confetti cf3" />
-          <span class="confetti cf4" />
-          <span class="confetti cf5" />
-          <span class="confetti cf6" />
-          <span class="confetti cf7" />
-          <span class="confetti cf8" />
-        </div>
-
-        <div class="trophy-glow" aria-hidden="true">
-          <svg class="trophy-svg" viewBox="0 0 96 96" width="84" height="84">
-            <defs>
-              <linearGradient :id="gradientId" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#fef08a" />
-                <stop offset="48%" stop-color="#eab308" />
-                <stop offset="100%" stop-color="#a16207" />
-              </linearGradient>
-            </defs>
-
-            <!-- Alças -->
-            <path
-              d="M24 26 H14 C14 42 22 49 31 50"
-              fill="none"
-              :stroke="`url(#${gradientId})`"
-              stroke-width="6"
-              stroke-linecap="round"
-            />
-            <path
-              d="M72 26 H82 C82 42 74 49 65 50"
-              fill="none"
-              :stroke="`url(#${gradientId})`"
-              stroke-width="6"
-              stroke-linecap="round"
-            />
-
-            <!-- Bojo da taça -->
-            <path
-              d="M26 20 H70 L64 52 C62 61 55 65 48 65 C41 65 34 61 32 52 Z"
-              :fill="`url(#${gradientId})`"
-              stroke="#fef9c3"
-              stroke-width="2"
-            />
-
-            <!-- Brilho interno -->
-            <path d="M36 26 H43 L40 53 H35 Z" fill="rgba(255, 255, 255, 0.35)" />
-
-            <!-- Haste e base -->
-            <rect x="43" y="65" width="10" height="13" :fill="`url(#${gradientId})`" />
-            <rect
-              x="28"
-              y="78"
-              width="40"
-              height="9"
-              rx="3"
-              fill="#1e293b"
-              stroke="#facc15"
-              stroke-width="2.5"
-            />
-          </svg>
-        </div>
-      </div>
-
-      <h2 id="end-modal-title" class="title" :class="{ 'victory-title': hud.victory }">
-        {{ endTitle }}
-      </h2>
-
-      <div class="final-score">
-        <span>P1 {{ hud.player1Score }}</span>
-        <span class="dash">-</span>
-        <span>{{ hud.player2Score }} {{ opponentLabel }}</span>
-      </div>
-
-      <div v-if="hud.tournament?.matches?.length" class="tournament-results">
-        <div v-for="m in hud.tournament.matches" :key="m.id" class="tournament-match-row">
-          <span class="tm-stage">{{ m.label }}</span>
-          <span class="tm-teams">
-            {{ m.homeName }}
-            <strong>
-              {{
-                m.homeScore !== null && m.awayScore !== null
-                  ? `${m.homeScore}x${m.awayScore}`
-                  : 'vs'
-              }}
-            </strong>
-            {{ m.awayName }}
-          </span>
-        </div>
-      </div>
-
-      <div class="best-diff">Best Goal Difference: {{ formattedBestDiff }}</div>
-
-      <div class="stack-actions">
-        <button
-          v-if="hud.tournament?.canAdvanceNextMatch"
-          type="button"
-          class="primary-btn"
-          @click="emit('advance-tournament')"
-        >
-          Next Torneo Match
-        </button>
-        <button
-          v-else-if="currentMode === 'tournament'"
-          type="button"
-          class="primary-btn"
-          @click="emit('start-tournament')"
-        >
-          Play New Torneo
-        </button>
-        <button v-else type="button" class="primary-btn" @click="emit('restart-match')">
-          Play Again
-        </button>
-        <button type="button" class="ghost-btn" @click="emit('exit-menu')">Main Menu</button>
-      </div>
-    </div>
-  </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -361,11 +368,12 @@ const emit = defineEmits<{
   'select-duration': [durationSeconds: number];
 }>();
 
-const gradientId = `victoryGoldGrad-${useId()}`;
+const gradientId = `menuVictoryGold-${useId()}`;
 
 const currentMode = computed<GameMode>(() => props.hud.mode ?? 'pve');
 const currentDifficulty = computed<DifficultyLevel>(() => props.hud.difficulty ?? 'medium');
 const currentDuration = computed<number>(() => props.hud.matchDurationSeconds ?? 300);
+
 const opponentLabel = computed(() => {
   if (currentMode.value === 'pvp') return 'P2';
   return props.hud.opponentName || 'AI';
@@ -373,23 +381,15 @@ const opponentLabel = computed(() => {
 
 const endTitle = computed(() => {
   if (props.hud.tournament) {
-    if (props.hud.victory) {
-      return 'Torneo Champion!';
-    }
-    if (props.hud.tournament.eliminated) {
-      return 'Eliminated in Torneo';
-    }
-    if (props.hud.tournament.canAdvanceNextMatch) {
-      return 'Qualified for Next Round!';
-    }
+    if (props.hud.victory) return 'Torneo Champion!';
+    if (props.hud.tournament.eliminated) return 'Eliminated in Torneo';
+    if (props.hud.tournament.canAdvanceNextMatch) return 'Qualified for Next Round!';
   }
   return props.hud.victory ? 'Victory!' : 'Match Finished';
 });
 
 const formattedBestDiff = computed(() => {
-  if (props.hud.bestGoalDiff > 0) {
-    return `+${props.hud.bestGoalDiff}`;
-  }
+  if (props.hud.bestGoalDiff > 0) return `+${props.hud.bestGoalDiff}`;
   return `${props.hud.bestGoalDiff}`;
 });
 
@@ -403,66 +403,56 @@ function handlePlayClick(): void {
 </script>
 
 <style scoped>
-.overlay-backdrop {
-  position: absolute;
+.menu-backdrop {
+  position: fixed;
   inset: 0;
+  z-index: 9999;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 10px;
-  background: rgba(2, 6, 23, 0.65);
-  backdrop-filter: blur(3px);
-  z-index: 10;
+  padding: 16px;
   overflow: auto;
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(3px);
   box-sizing: border-box;
 }
 
-.overlay-card {
+.menu-card {
   position: relative;
-  flex-shrink: 0;
-  width: 540px;
-  min-width: 540px;
-  max-width: none;
-  max-height: 100%;
-  padding: 20px;
+  margin: auto;
+  padding: 18px;
   border-radius: 16px;
   border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.95);
+  background: rgba(15, 23, 42, 0.97);
   color: #f8fafc;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
-  overflow-y: auto;
   box-sizing: border-box;
 }
 
-.overlay-card.start-compact {
-  width: 480px;
-  min-width: 480px;
-  max-width: none;
+.menu-card--start {
+  width: min(490px, 100%);
   padding: 16px 18px;
-  border-radius: 14px;
 }
 
-.overlay-card.compact {
-  width: 410px;
-  min-width: 410px;
-  max-width: none;
+.menu-card--modal {
+  width: min(410px, 100%);
   text-align: center;
 }
 
-.victory-card {
-  border-color: rgba(250, 204, 21, 0.72);
+.menu-card.is-victory {
+  border-color: rgba(250, 204, 21, 0.75);
   box-shadow:
     0 0 36px rgba(250, 204, 21, 0.22),
     0 24px 60px rgba(0, 0, 0, 0.72);
 }
 
-.header-row {
+.menu-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.badge {
+.menu-badge {
   display: inline-block;
   padding: 3px 9px;
   border-radius: 999px;
@@ -474,15 +464,110 @@ function handlePlayClick(): void {
   border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
-.tournament-preview {
-  margin-bottom: 8px;
+.menu-title {
+  margin: 10px 0 6px;
+  font-size: 25px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.menu-title--start {
+  margin: 6px 0 2px;
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.menu-title.is-victory-title {
+  color: #fde047;
+  text-shadow: 0 0 18px rgba(250, 204, 21, 0.45);
+}
+
+.menu-subtitle {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+
+.menu-subtitle--start {
+  margin: 0 0 10px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.menu-block {
+  display: block;
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.menu-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+}
+
+.menu-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.menu-option-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 36px;
   padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(30, 41, 59, 0.92);
+  color: #f1f5f9;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  visibility: visible;
+  opacity: 1;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.menu-option-btn:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.98);
+  border-color: rgba(248, 250, 252, 0.5);
+}
+
+.menu-option-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.menu-option-btn.is-active {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.menu-tournament-preview {
+  margin-bottom: 10px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: rgba(250, 204, 21, 0.08);
   border: 1px solid rgba(250, 204, 21, 0.28);
 }
 
-.tournament-preview-title {
+.menu-tournament-title {
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.05em;
@@ -490,7 +575,7 @@ function handlePlayClick(): void {
   margin-bottom: 3px;
 }
 
-.tournament-bracket-mini {
+.menu-tournament-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -498,7 +583,7 @@ function handlePlayClick(): void {
   color: #e2e8f0;
 }
 
-.tournament-results {
+.menu-tournament-results {
   margin: 8px 0 12px;
   padding: 8px 10px;
   border-radius: 10px;
@@ -508,7 +593,7 @@ function handlePlayClick(): void {
   font-size: 11px;
 }
 
-.tournament-match-row {
+.menu-match-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -517,150 +602,49 @@ function handlePlayClick(): void {
   border-bottom: 1px solid rgba(148, 163, 184, 0.12);
 }
 
-.tournament-match-row:last-child {
+.menu-match-row:last-child {
   border-bottom: none;
 }
 
-.tm-stage {
+.menu-match-stage {
   font-weight: 800;
   color: #7dd3fc;
   font-size: 10px;
 }
 
-.tm-teams {
+.menu-match-teams {
   color: #e2e8f0;
 }
 
-.title {
-  margin: 10px 0 6px;
-  font-size: 26px;
-  font-weight: 900;
-}
-
-.compact-title {
-  margin: 5px 0 2px;
-  font-size: 20px;
-  line-height: 1.15;
-}
-
-.victory-title {
-  color: #fde047;
-  text-shadow: 0 0 18px rgba(250, 204, 21, 0.45);
-}
-
-.subtitle {
-  margin: 0 0 16px;
-  font-size: 13px;
-  color: #cbd5e1;
-}
-
-.compact-subtitle {
-  margin: 0 0 8px;
-  font-size: 11px;
-  line-height: 1.25;
-}
-
-.option-group {
-  margin-bottom: 14px;
-}
-
-.compact-group {
-  margin-bottom: 8px;
-}
-
-.option-label {
-  display: block;
-  margin-bottom: 3px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  color: #94a3b8;
-}
-
-.option-row {
+.menu-info-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
+  margin: 10px 0 12px;
+  width: 100%;
 }
 
-.option-row.three-cols {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.choice-btn {
-  padding: 9px 12px;
-  border-radius: 9px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(30, 41, 59, 0.75);
-  color: #e2e8f0;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  box-sizing: border-box;
-  transition: all 0.15s ease;
-}
-
-.choice-btn.sm {
-  padding: 6px 10px;
+.menu-info-box {
+  padding: 8px 10px;
   border-radius: 8px;
-  font-size: 12px;
-}
-
-.choice-btn:hover:not(:disabled) {
-  background: rgba(51, 65, 85, 0.9);
-  border-color: rgba(248, 250, 252, 0.45);
-}
-
-.choice-btn:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-.choice-btn.active {
-  background: #0284c7;
-  border-color: #38bdf8;
-  color: #ffffff;
-}
-
-.info-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin: 14px 0 18px;
-}
-
-.compact-grid {
-  gap: 6px;
-  margin: 8px 0 10px;
-}
-
-.info-box {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(30, 41, 59, 0.55);
+  background: rgba(30, 41, 59, 0.58);
   border: 1px solid rgba(148, 163, 184, 0.16);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 11px;
+  line-height: 1.3;
+  box-sizing: border-box;
 }
 
-.compact-box {
-  padding: 6px 9px;
-  border-radius: 8px;
-  font-size: 10.5px;
-  line-height: 1.25;
-}
-
-.info-box strong {
+.menu-info-box strong {
   display: block;
   margin-bottom: 2px;
   color: #f8fafc;
 }
 
-.info-box span {
+.menu-info-box span {
   color: #cbd5e1;
 }
 
-.final-score {
+.menu-final-score {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -671,56 +655,37 @@ function handlePlayClick(): void {
   color: #fde047;
 }
 
-.dash {
+.menu-score-dash {
   color: #64748b;
 }
 
-.best-diff {
-  margin-bottom: 18px;
+.menu-best-diff {
+  margin-bottom: 16px;
   font-size: 13px;
   color: #94a3b8;
 }
 
-.stack-actions {
+.menu-stack {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.primary-btn {
+.menu-btn-primary,
+.menu-btn-secondary,
+.menu-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  padding: 12px 16px;
+  min-height: 38px;
+  padding: 9px 16px;
   border-radius: 10px;
-  border: none;
-  background: #16a34a;
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 800;
-  cursor: pointer;
-  box-sizing: border-box;
-  transition:
-    background 0.15s ease,
-    transform 0.12s ease;
-}
-
-.compact-cta {
-  padding: 9px 14px;
+  font-family: inherit;
   font-size: 14px;
-}
-
-.primary-btn:hover {
-  background: #15803d;
-}
-
-.secondary-btn {
-  width: 100%;
-  padding: 11px 16px;
-  border-radius: 11px;
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  background: rgba(56, 189, 248, 0.16);
-  color: #e0f2fe;
-  font-size: 14px;
-  font-weight: 700;
+  line-height: 1.15;
+  visibility: visible;
+  opacity: 1;
   cursor: pointer;
   box-sizing: border-box;
   transition:
@@ -728,41 +693,55 @@ function handlePlayClick(): void {
     border-color 0.15s ease;
 }
 
-.secondary-btn:hover {
+.menu-btn-primary {
+  border: none;
+  background: #16a34a;
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.menu-btn-primary--start {
+  min-height: 36px;
+  padding: 8px 14px;
+}
+
+.menu-btn-primary:hover {
+  background: #15803d;
+}
+
+.menu-btn-secondary {
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.16);
+  color: #e0f2fe;
+  font-weight: 700;
+}
+
+.menu-btn-secondary:hover {
   background: rgba(56, 189, 248, 0.26);
   border-color: rgba(125, 211, 252, 0.7);
 }
 
-.ghost-btn {
-  width: 100%;
-  padding: 11px 16px;
-  border-radius: 11px;
+.menu-btn-ghost {
   border: 1px solid rgba(148, 163, 184, 0.3);
   background: rgba(30, 41, 59, 0.75);
   color: #e2e8f0;
-  font-size: 14px;
   font-weight: 700;
-  cursor: pointer;
-  box-sizing: border-box;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
 }
 
-.ghost-btn:hover {
+.menu-btn-ghost:hover {
   background: rgba(51, 65, 85, 0.9);
   border-color: rgba(248, 250, 252, 0.45);
 }
 
-.choice-btn:focus-visible,
-.primary-btn:focus-visible,
-.secondary-btn:focus-visible,
-.ghost-btn:focus-visible {
+.menu-option-btn:focus-visible,
+.menu-btn-primary:focus-visible,
+.menu-btn-secondary:focus-visible,
+.menu-btn-ghost:focus-visible {
   outline: 2px solid #38bdf8;
   outline-offset: 2px;
 }
 
-.victory-trophy-stage {
+.menu-trophy-stage {
   position: relative;
   display: flex;
   align-items: center;
@@ -771,14 +750,14 @@ function handlePlayClick(): void {
   margin: 10px 0 4px;
 }
 
-.trophy-glow {
+.menu-trophy-glow {
   position: relative;
   z-index: 2;
   filter: drop-shadow(0 0 18px rgba(250, 204, 21, 0.78));
-  animation: trophyFloat 2.1s ease-in-out infinite;
+  animation: menuTrophyFloat 2.1s ease-in-out infinite;
 }
 
-@keyframes trophyFloat {
+@keyframes menuTrophyFloat {
   0%,
   100% {
     transform: translateY(0) scale(1);
@@ -788,64 +767,64 @@ function handlePlayClick(): void {
   }
 }
 
-.confetti-layer {
+.menu-confetti-layer {
   position: absolute;
   inset: -12px -16px;
   pointer-events: none;
   z-index: 1;
 }
 
-.confetti {
+.menu-confetti {
   position: absolute;
   top: 0;
   width: 8px;
   height: 5px;
   border-radius: 2px;
-  animation: confettiDrop 2.2s linear infinite;
+  animation: menuConfettiDrop 2.2s linear infinite;
 }
 
-.cf1 {
+.mc1 {
   left: 8%;
   background: #facc15;
   animation-delay: 0s;
 }
-.cf2 {
+.mc2 {
   left: 20%;
   background: #38bdf8;
   animation-delay: 0.3s;
 }
-.cf3 {
+.mc3 {
   left: 34%;
   background: #4ade80;
   animation-delay: 0.65s;
 }
-.cf4 {
+.mc4 {
   left: 48%;
   background: #f87171;
   animation-delay: 0.15s;
 }
-.cf5 {
+.mc5 {
   left: 62%;
   background: #fef08a;
   animation-delay: 0.5s;
 }
-.cf6 {
+.mc6 {
   left: 75%;
   background: #c084fc;
   animation-delay: 0.85s;
 }
-.cf7 {
+.mc7 {
   left: 86%;
   background: #38bdf8;
   animation-delay: 0.25s;
 }
-.cf8 {
+.mc8 {
   left: 94%;
   background: #4ade80;
   animation-delay: 0.75s;
 }
 
-@keyframes confettiDrop {
+@keyframes menuConfettiDrop {
   0% {
     transform: translateY(-6px) rotate(0deg);
     opacity: 1;
@@ -857,8 +836,8 @@ function handlePlayClick(): void {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .trophy-glow,
-  .confetti {
+  .menu-trophy-glow,
+  .menu-confetti {
     animation: none;
   }
 }

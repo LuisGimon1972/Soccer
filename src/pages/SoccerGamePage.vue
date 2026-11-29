@@ -246,8 +246,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .soccer-page {
-  min-width: 1024px;
-  min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  min-height: calc(100vh - 50px);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -256,23 +257,23 @@ onBeforeUnmount(() => {
   background: radial-gradient(circle at top, #132238 0%, #070b12 72%);
   color: #f8fafc;
   box-sizing: border-box;
+  overflow-x: hidden;
 }
 
 .stage-wrapper {
   position: relative;
-  flex-shrink: 0;
-  width: 960px;
-  min-width: 960px;
+  width: 100%;
+  max-width: 960px;
   margin: 0 auto;
   border-radius: 12px;
-  overflow: hidden;
+  overflow: visible;
+  box-sizing: border-box;
 }
 
-.stage-wrapper :deep(canvas) {
-  display: block;
-  width: 960px;
-  height: auto;
-  max-height: 74vh;
-  object-fit: contain;
+.soccer-page :deep(button) {
+  appearance: none;
+  -webkit-appearance: none;
+  font-family: inherit;
+  visibility: visible;
 }
 </style>

@@ -7,7 +7,7 @@
       </q-toolbar>
     </q-header>
 
-    <q-page-container>
+    <q-page-container class="soccer-page-container">
       <router-view />
     </q-page-container>
   </q-layout>
@@ -16,3 +16,10 @@
 <script setup lang="ts">
 // Layout limpo sem menu lateral
 </script>
+
+<style scoped>
+.soccer-page-container {
+  overflow-x: auto;
+  min-height: calc(100vh - 50px);
+}
+</style>

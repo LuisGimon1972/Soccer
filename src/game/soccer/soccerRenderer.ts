@@ -42,7 +42,7 @@ function ensureAtlasLoaded(): HTMLImageElement | null {
     const img = new Image();
     img.src = ATLAS_SRC;
     img.onload = () => {
-      atlasLoaded = true;
+      atlasLoaded = img.naturalWidth > 0 && img.naturalHeight > 0;
     };
     img.onerror = () => {
       atlasLoaded = false;
@@ -141,7 +141,6 @@ export function renderSoccerScene({
   elapsedTime,
   mode = 'pve',
   opponentKit = 'default',
-  victory,
 }: RenderSoccerSceneParams): void {
   const { width, height, marginX, marginY } = PITCH_CONFIG;
   const atlas = ensureAtlasLoaded();
@@ -286,10 +285,6 @@ export function renderSoccerScene({
   if (celebration.active) {
     drawCelebrationParticles(ctx, celebration);
     drawGoalBanner(ctx, celebration, mode);
-  }
-
-  if (victory?.finished && victory.victory) {
-    drawVictoryTrophyOverlay(ctx, victory, elapsedTime);
   }
 
   ctx.restore();
@@ -591,98 +586,6 @@ function drawCelebrationParticles(
     ctx.fill();
     ctx.restore();
   }
-}
-
-function drawVictoryTrophyOverlay(
-  ctx: CanvasRenderingContext2D,
-  victoryState: VictoryVisualState,
-  elapsedTime: number,
-): void {
-  const cx = PITCH_CONFIG.width * 0.5;
-  const cy = PITCH_CONFIG.height * 0.5;
-  const floatY = Math.sin(elapsedTime * 3.4) * 5;
-  const glowAlpha = 0.28 + Math.sin(elapsedTime * 5) * 0.1;
-
-  ctx.save();
-
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.54)';
-  ctx.fillRect(0, 0, PITCH_CONFIG.width, PITCH_CONFIG.height);
-
-  const confettiColors = ['#facc15', '#38bdf8', '#f87171', '#4ade80', '#fef08a'];
-  for (let i = 0; i < 40; i += 1) {
-    const px = ((i * 97 + elapsedTime * (26 + (i % 5) * 8)) % (PITCH_CONFIG.width + 40)) - 20;
-    const py = ((i * 59 + elapsedTime * (62 + (i % 4) * 20)) % (PITCH_CONFIG.height + 30)) - 15;
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(elapsedTime * 3.2 + i);
-    ctx.fillStyle = confettiColors[i % confettiColors.length]!;
-    ctx.fillRect(-4, -2.5, 8, 5);
-    ctx.restore();
-  }
-
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-  ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 3;
-  roundRectPath(ctx, cx - 190, cy - 132, 380, 264, 18);
-  ctx.fill();
-  ctx.stroke();
-
-  const trophyY = cy - 42 + floatY;
-
-  const aura = ctx.createRadialGradient(cx, trophyY, 8, cx, trophyY, 66);
-  aura.addColorStop(0, `rgba(250, 204, 21, ${glowAlpha + 0.22})`);
-  aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(cx, trophyY, 66, 0, Math.PI * 2);
-  ctx.fill();
-
-  const goldGrad = ctx.createLinearGradient(cx - 28, trophyY - 30, cx + 28, trophyY + 32);
-  goldGrad.addColorStop(0, '#fef08a');
-  goldGrad.addColorStop(0.5, '#eab308');
-  goldGrad.addColorStop(1, '#a16207');
-
-  ctx.strokeStyle = goldGrad;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(cx - 25, trophyY - 6, 11, Math.PI * 0.5, Math.PI * 1.5);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(cx + 25, trophyY - 6, 11, -Math.PI * 0.5, Math.PI * 0.5);
-  ctx.stroke();
-
-  ctx.fillStyle = goldGrad;
-  ctx.beginPath();
-  ctx.moveTo(cx - 23, trophyY - 23);
-  ctx.lineTo(cx + 23, trophyY - 23);
-  ctx.quadraticCurveTo(cx + 21, trophyY + 11, cx, trophyY + 13);
-  ctx.quadraticCurveTo(cx - 21, trophyY + 11, cx - 23, trophyY - 23);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillRect(cx - 5, trophyY + 12, 10, 14);
-  ctx.fillStyle = '#1e293b';
-  ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 2;
-  ctx.fillRect(cx - 21, trophyY + 26, 42, 10);
-  ctx.strokeRect(cx - 21, trophyY + 26, 42, 10);
-
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '900 24px system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = '#fde047';
-  ctx.fillText('VICTORY CHAMPION!', cx, cy + 46);
-
-  ctx.font = '800 15px system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillText(
-    `FINAL SCORE: ${victoryState.player1Score} - ${victoryState.player2Score}`,
-    cx,
-    cy + 75,
-  );
-
-  ctx.restore();
 }
 
 function drawGoalBanner(

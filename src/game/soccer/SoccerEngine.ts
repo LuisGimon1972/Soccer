@@ -391,6 +391,7 @@ export class SoccerEngine {
     this.running = false;
     this.paused = false;
     this.finished = false;
+    this.victory = false;
     this.goldenGoal = false;
     this.humanEliminatedInTournament = false;
     this.tournament = null;
