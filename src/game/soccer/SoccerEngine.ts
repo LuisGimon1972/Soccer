@@ -1,0 +1,970 @@
+import { computeRoleInput, createEmptyInput } from './soccerAi';
+import { SoccerAudioController } from './soccerAudio';
+import {
+  DIFFICULTY_CONFIG,
+  PITCH_CONFIG,
+  SOCCER_RUNTIME_CONFIG,
+  TEAM_FORMATION_SPECS,
+} from './soccerConfig';
+import {
+  checkGoalScored,
+  createGoalCelebration,
+  executeDirectedPass,
+  resolvePlayerBallCollision,
+  resolvePlayerSeparations,
+  stepBallPhysics,
+  stepGoalCelebration,
+  stepPlayerPhysics,
+  updateBallPossessionDribble,
+} from './soccerPhysics';
+import { renderSoccerScene } from './soccerRenderer';
+import {
+  createFourTeamKnockout,
+  resolveTournamentMatchResult,
+  type TournamentMatch,
+  type TournamentState,
+} from './soccerTournament';
+import type {
+  BallState,
+  DifficultyLevel,
+  GameMode,
+  GoalCelebrationState,
+  KitVariant,
+  PlayerState,
+  RefereeState,
+  SoccerHudSnapshot,
+  SoccerInputState,
+  TeamId,
+  TournamentHudSnapshot,
+} from './soccerTypes';
+
+const HUMAN_PLAYER_MAX_SPEED = PITCH_CONFIG.baseMaxSpeed;
+const BEST_GOAL_DIFF_STORAGE_KEY = 'soccer_evolution_best_goal_diff';
+const CALL_SUPPORT_DURATION_SECONDS = 1.1;
+
+export class SoccerEngine {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly onHudChange: (snapshot: SoccerHudSnapshot) => void;
+  private readonly audio = new SoccerAudioController();
+
+  private rafId: number | null = null;
+  private lastTimestamp = 0;
+  private elapsedTime = 0;
+
+  private running = false;
+  private paused = false;
+  private finished = false;
+  private victory = false;
+  private goldenGoal = false;
+  private humanEliminatedInTournament = false;
+
+  private mode: GameMode = SOCCER_RUNTIME_CONFIG.defaultMode;
+  private difficulty: DifficultyLevel = SOCCER_RUNTIME_CONFIG.defaultDifficulty;
+  private matchDurationSeconds: number = PITCH_CONFIG.matchDurationSeconds;
+
+  private tournament: TournamentState | null = null;
+
+  private player1Score = 0;
+  private player2Score = 0;
+  private bestGoalDiff: number = this.loadBestGoalDiff();
+  private timeLeft: number = PITCH_CONFIG.matchDurationSeconds;
+  private nextKickoffTeam: TeamId | null = null;
+
+  private ball: BallState = this.createInitialBall();
+  private team1: PlayerState[] = [];
+  private team2: PlayerState[] = [];
+  private referee: RefereeState = this.createInitialReferee();
+  private celebration: GoalCelebrationState = {
+    active: false,
+    scoringTeam: null,
+    timer: 0,
+    duration: 2.2,
+    shakeIntensity: 0,
+    particles: [],
+  };
+
+  private activeP1Index = 0;
+  private activeP2Index = 0;
+
+  private p1SupportCallTimer = 0;
+  private p2SupportCallTimer = 0;
+
+  private p1Input: SoccerInputState = createEmptyInput();
+  private p2Input: SoccerInputState = createEmptyInput();
+
+  constructor(canvas: HTMLCanvasElement, onHudChange: (snapshot: SoccerHudSnapshot) => void) {
+    this.canvas = canvas;
+    this.onHudChange = onHudChange;
+    this.resetPositionsForKickoff();
+    this.emitHud();
+    this.renderFrame();
+  }
+
+  private isAiOpponentMode(): boolean {
+    return this.mode === 'pve' || this.mode === 'tournament';
+  }
+
+  private getHumanTeam(): TeamId {
+    return this.isAiOpponentMode() ? 'team2' : 'team1';
+  }
+
+  private getHumanSquad(): PlayerState[] {
+    return this.getHumanTeam() === 'team1' ? this.team1 : this.team2;
+  }
+
+  private isHumanTeamPlayer(team: TeamId): boolean {
+    if (this.mode === 'pvp') {
+      return team === 'team1' || team === 'team2';
+    }
+    return team === this.getHumanTeam();
+  }
+
+  private getCurrentTournamentMatch(): TournamentMatch | null {
+    if (!this.tournament) return null;
+    return (
+      this.tournament.matches[this.tournament.currentMatchIndex] ??
+      this.tournament.matches[this.tournament.matches.length - 1] ??
+      null
+    );
+  }
+
+  private getActiveOpponentKit(): KitVariant {
+    if (!this.tournament) return 'default';
+    const currentMatch = this.getCurrentTournamentMatch();
+    if (!currentMatch) return 'default';
+    const aiEntrant = currentMatch.home.isHuman ? currentMatch.away : currentMatch.home;
+    return aiEntrant.kit ?? 'default';
+  }
+
+  private getActiveOpponentName(): string {
+    if (this.mode === 'pvp') return 'P2';
+    if (!this.tournament) return 'AI';
+    const currentMatch = this.getCurrentTournamentMatch();
+    if (!currentMatch) return 'AI';
+    const aiEntrant = currentMatch.home.isHuman ? currentMatch.away : currentMatch.home;
+    return aiEntrant.name;
+  }
+
+  private getDefaultOutfieldIndex(squad: PlayerState[]): number {
+    const idx = squad.findIndex((p) => p.role !== 'gk');
+    return idx >= 0 ? idx : 0;
+  }
+
+  private assignControlToPlayer(playerId: string): void {
+    const humanSquad = this.getHumanSquad();
+    const p1Idx = humanSquad.findIndex((m) => m.id === playerId);
+    if (p1Idx >= 0) {
+      this.activeP1Index = p1Idx;
+      return;
+    }
+
+    if (this.mode === 'pvp') {
+      const p2Idx = this.team2.findIndex((m) => m.id === playerId);
+      if (p2Idx >= 0) {
+        this.activeP2Index = p2Idx;
+      }
+    }
+  }
+
+  private clearInputEdgeFlags(): void {
+    this.p1Input.kickJustReleased = false;
+    this.p1Input.passJustPressed = false;
+    this.p1Input.switchPlayer = false;
+    this.p2Input.kickJustReleased = false;
+    this.p2Input.passJustPressed = false;
+    this.p2Input.switchPlayer = false;
+  }
+
+  private createInitialBall(): BallState {
+    return {
+      pos: { x: PITCH_CONFIG.width / 2, y: PITCH_CONFIG.height / 2 },
+      vel: { x: 0, y: 0 },
+      radius: PITCH_CONFIG.ballRadius,
+      spin: 0,
+      possessedByPlayerId: null,
+    };
+  }
+
+  private createInitialReferee(): RefereeState {
+    return {
+      pos: { x: PITCH_CONFIG.width * 0.5, y: PITCH_CONFIG.marginY + 26 },
+      targetX: PITCH_CONFIG.width * 0.5,
+      targetY: PITCH_CONFIG.marginY + 26,
+      speed: 155,
+    };
+  }
+
+  private createTeam(team: TeamId): PlayerState[] {
+    const isTeam1 = team === 'team1';
+    const fieldLeft = PITCH_CONFIG.marginX;
+    const fieldWidth = PITCH_CONFIG.width - PITCH_CONFIG.marginX * 2;
+    const fieldHeight = PITCH_CONFIG.height;
+    const speed = this.isHumanTeamPlayer(team)
+      ? HUMAN_PLAYER_MAX_SPEED
+      : DIFFICULTY_CONFIG[this.difficulty].cpuMaxSpeed;
+
+    return TEAM_FORMATION_SPECS.map((spec, index) => {
+      const xRatio = isTeam1 ? spec.xRatio : 1 - spec.xRatio;
+      const homeX = fieldLeft + fieldWidth * xRatio;
+      const homeY = fieldHeight * spec.yRatio;
+
+      return {
+        id: `${team}-${spec.role}-${index}`,
+        team,
+        role: spec.role,
+        homePos: { x: homeX, y: homeY },
+        pos: { x: homeX, y: homeY },
+        vel: { x: 0, y: 0 },
+        radius: spec.role === 'gk' ? PITCH_CONFIG.goalkeeperRadius : PITCH_CONFIG.playerRadius,
+        maxSpeed: speed,
+        charge: 0,
+        stamina: 100,
+        kickCooldown: 0,
+      };
+    });
+  }
+
+  private resetPositionsForKickoff(): void {
+    this.team1 = this.createTeam('team1');
+    this.team2 = this.createTeam('team2');
+    this.ball = this.createInitialBall();
+    this.referee = this.createInitialReferee();
+    this.activeP1Index = this.getDefaultOutfieldIndex(this.getHumanSquad());
+    this.activeP2Index = this.getDefaultOutfieldIndex(this.team2);
+    this.p1SupportCallTimer = 0;
+    this.p2SupportCallTimer = 0;
+  }
+
+  private applyKickoffForTeam(kickingTeam: TeamId): void {
+    const squad = kickingTeam === 'team1' ? this.team1 : this.team2;
+    const centerPlayer = squad.find((p) => p.role !== 'gk') ?? squad[0];
+    if (!centerPlayer) return;
+
+    const offsetX = kickingTeam === 'team1' ? -14 : 14;
+    centerPlayer.pos.x = PITCH_CONFIG.width / 2 + offsetX;
+    centerPlayer.pos.y = PITCH_CONFIG.height / 2;
+    centerPlayer.vel.x = 0;
+    centerPlayer.vel.y = 0;
+    centerPlayer.kickCooldown = 0;
+
+    this.ball.pos.x = PITCH_CONFIG.width / 2;
+    this.ball.pos.y = PITCH_CONFIG.height / 2;
+    this.ball.vel.x = 0;
+    this.ball.vel.y = 0;
+    this.ball.possessedByPlayerId = centerPlayer.id;
+
+    if (this.isHumanTeamPlayer(kickingTeam)) {
+      this.assignControlToPlayer(centerPlayer.id);
+    }
+  }
+
+  public getMode(): GameMode {
+    return this.mode;
+  }
+
+  public setMode(mode: GameMode): void {
+    this.mode = mode;
+    if (mode !== 'tournament') {
+      this.tournament = null;
+      this.goldenGoal = false;
+      this.humanEliminatedInTournament = false;
+    }
+    this.nextKickoffTeam = null;
+    this.resetPositionsForKickoff();
+    this.emitHud();
+    this.renderFrame();
+  }
+
+  public getTournamentState(): TournamentState | null {
+    return this.tournament;
+  }
+
+  public startTournamentMode(humanTeam: TeamId = 'team2'): void {
+    this.startKnockoutTournament(humanTeam);
+  }
+
+  public startKnockoutTournament(humanTeam: TeamId = 'team2'): void {
+    void this.audio.unlock();
+    this.mode = 'tournament';
+    this.humanEliminatedInTournament = false;
+    this.tournament = createFourTeamKnockout(humanTeam);
+    this.startSingleMatch(true);
+  }
+
+  public advanceTournamentMatch(): void {
+    if (!this.tournament || !this.tournament.active) return;
+    this.startSingleMatch(true);
+  }
+
+  private startSingleMatch(keepTournament: boolean): void {
+    if (!keepTournament) {
+      this.tournament = null;
+      this.humanEliminatedInTournament = false;
+    }
+    this.player1Score = 0;
+    this.player2Score = 0;
+    this.victory = false;
+    this.finished = false;
+    this.goldenGoal = false;
+    this.paused = false;
+    this.running = true;
+    this.nextKickoffTeam = null;
+    this.timeLeft = this.matchDurationSeconds;
+    this.celebration = {
+      active: false,
+      scoringTeam: null,
+      timer: 0,
+      duration: 2.2,
+      shakeIntensity: 0,
+      particles: [],
+    };
+
+    this.clearInputEdgeFlags();
+    this.resetPositionsForKickoff();
+    this.audio.play('whistle');
+    this.emitHud();
+    this.startLoop();
+  }
+
+  public setDifficulty(difficulty: DifficultyLevel): void {
+    this.difficulty = difficulty;
+    const cpuSpeed = DIFFICULTY_CONFIG[difficulty].cpuMaxSpeed;
+    for (const p of [...this.team1, ...this.team2]) {
+      if (!this.isHumanTeamPlayer(p.team)) {
+        p.maxSpeed = cpuSpeed;
+      }
+    }
+    this.emitHud();
+  }
+
+  public getMatchDuration(): number {
+    return this.matchDurationSeconds;
+  }
+
+  public setMatchDuration(seconds: number): void {
+    this.matchDurationSeconds = seconds;
+    if (!this.running && !this.finished) {
+      this.timeLeft = seconds;
+      this.emitHud();
+    }
+  }
+
+  public setPlayerInputs(p1: SoccerInputState, p2: SoccerInputState): void {
+    this.p1Input = {
+      ...p1,
+      kickJustReleased: this.p1Input.kickJustReleased || p1.kickJustReleased,
+      passJustPressed: this.p1Input.passJustPressed || p1.passJustPressed,
+      switchPlayer: this.p1Input.switchPlayer || p1.switchPlayer,
+    };
+    this.p2Input = {
+      ...p2,
+      kickJustReleased: this.p2Input.kickJustReleased || p2.kickJustReleased,
+      passJustPressed: this.p2Input.passJustPressed || p2.passJustPressed,
+      switchPlayer: this.p2Input.switchPlayer || p2.switchPlayer,
+    };
+  }
+
+  public startMatch(): void {
+    if (this.mode === 'tournament') {
+      this.startKnockoutTournament(this.getHumanTeam());
+      return;
+    }
+    this.startSingleMatch(false);
+  }
+
+  public togglePause(): void {
+    if (!this.running || this.finished) return;
+    this.paused = !this.paused;
+    this.clearInputEdgeFlags();
+    this.emitHud();
+    if (!this.paused) {
+      this.lastTimestamp = performance.now();
+      this.startLoop();
+    } else {
+      this.stopLoop();
+      this.renderFrame();
+    }
+  }
+
+  public exitToMenu(): void {
+    this.stopLoop();
+    this.running = false;
+    this.paused = false;
+    this.finished = false;
+    this.goldenGoal = false;
+    this.humanEliminatedInTournament = false;
+    this.tournament = null;
+    this.nextKickoffTeam = null;
+    this.celebration.active = false;
+    this.timeLeft = this.matchDurationSeconds;
+    this.clearInputEdgeFlags();
+    this.resetPositionsForKickoff();
+    this.emitHud();
+    this.renderFrame();
+  }
+
+  public toggleMute(): void {
+    this.audio.toggleMute();
+    this.emitHud();
+  }
+
+  public dispose(): void {
+    this.stopLoop();
+    this.audio.dispose();
+  }
+
+  private startLoop(): void {
+    if (this.rafId !== null) return;
+    this.lastTimestamp = performance.now();
+    const tick = (now: number) => {
+      const rawDt = (now - this.lastTimestamp) / 1000;
+      this.lastTimestamp = now;
+      const dt = Math.min(SOCCER_RUNTIME_CONFIG.maxDeltaSeconds, Math.max(0, rawDt));
+
+      this.step(dt);
+      this.renderFrame();
+
+      const keepAnimatingVictory = this.finished && this.victory && !this.paused;
+      if ((this.running && !this.paused) || keepAnimatingVictory) {
+        this.rafId = requestAnimationFrame(tick);
+      } else {
+        this.rafId = null;
+      }
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  private step(dt: number): void {
+    this.elapsedTime += dt;
+
+    if (this.finished && this.victory) {
+      return;
+    }
+
+    if (this.celebration.active) {
+      stepGoalCelebration(this.celebration, dt);
+      if (!this.celebration.active) {
+        if (this.goldenGoal && this.player1Score !== this.player2Score) {
+          this.finishMatch();
+          return;
+        }
+        const kickingTeam = this.nextKickoffTeam;
+        this.nextKickoffTeam = null;
+        this.resetPositionsForKickoff();
+        if (kickingTeam) {
+          this.applyKickoffForTeam(kickingTeam);
+        }
+        this.audio.play('whistle');
+      }
+      return;
+    }
+
+    if (!this.running || this.paused || this.finished) {
+      return;
+    }
+
+    if (!this.goldenGoal) {
+      this.timeLeft = Math.max(0, this.timeLeft - dt);
+      if (this.timeLeft <= 0) {
+        if (this.tournament?.active && this.player1Score === this.player2Score) {
+          this.goldenGoal = true;
+          this.audio.play('whistle');
+          this.emitHud();
+        } else {
+          this.finishMatch();
+          return;
+        }
+      }
+    }
+
+    this.p1SupportCallTimer = Math.max(0, this.p1SupportCallTimer - dt);
+    this.p2SupportCallTimer = Math.max(0, this.p2SupportCallTimer - dt);
+
+    const humanTeam = this.getHumanTeam();
+    const humanSquad = this.getHumanSquad();
+
+    if (this.p1Input.switchPlayer) {
+      this.cycleControlledPlayer(humanTeam);
+    }
+    if (this.mode === 'pvp' && this.p2Input.switchPlayer) {
+      this.cycleControlledPlayer('team2');
+    }
+
+    const p1ControlledId = humanSquad[this.activeP1Index]?.id ?? null;
+    const p2ControlledId =
+      this.mode === 'pvp' ? (this.team2[this.activeP2Index]?.id ?? null) : null;
+
+    if (this.p1Input.passJustPressed && p1ControlledId) {
+      const p1Player = humanSquad.find((m) => m.id === p1ControlledId);
+      if (p1Player && this.ball.possessedByPlayerId !== p1Player.id) {
+        const dist = Math.hypot(this.ball.pos.x - p1Player.pos.x, this.ball.pos.y - p1Player.pos.y);
+        if (dist > p1Player.radius + this.ball.radius + 14) {
+          this.p1SupportCallTimer = CALL_SUPPORT_DURATION_SECONDS;
+        }
+      }
+    }
+
+    if (this.mode === 'pvp' && this.p2Input.passJustPressed && p2ControlledId) {
+      const p2Player = this.team2.find((m) => m.id === p2ControlledId);
+      if (p2Player && this.ball.possessedByPlayerId !== p2Player.id) {
+        const dist = Math.hypot(this.ball.pos.x - p2Player.pos.x, this.ball.pos.y - p2Player.pos.y);
+        if (dist > p2Player.radius + this.ball.radius + 14) {
+          this.p2SupportCallTimer = CALL_SUPPORT_DURATION_SECONDS;
+        }
+      }
+    }
+
+    const allPlayers = [...this.team1, ...this.team2];
+
+    for (const player of allPlayers) {
+      const isP1 = player.id === p1ControlledId;
+      const isP2 = player.id === p2ControlledId;
+      const isHuman = isP1 || isP2;
+      const isHumanSidePlayer = this.isHumanTeamPlayer(player.team);
+      const humanInput = isP1 ? this.p1Input : isP2 ? this.p2Input : undefined;
+      const teammates = player.team === 'team1' ? this.team1 : this.team2;
+
+      const cmd = computeRoleInput({
+        player,
+        ball: this.ball,
+        teammates,
+        difficulty: this.difficulty,
+        isHumanControlled: isHuman,
+        ...(humanInput ? { humanInput } : {}),
+      });
+
+      let moveX = cmd.moveX;
+      let moveY = cmd.moveY;
+      let sprint = cmd.sprint;
+
+      const supportActive =
+        !isHuman &&
+        player.role !== 'gk' &&
+        ((player.team === humanTeam && this.p1SupportCallTimer > 0) ||
+          (this.mode === 'pvp' && player.team === 'team2' && this.p2SupportCallTimer > 0));
+
+      if (supportActive) {
+        const toBallX = this.ball.pos.x - player.pos.x;
+        const toBallY = this.ball.pos.y - player.pos.y;
+        const distBall = Math.hypot(toBallX, toBallY);
+        if (distBall > 22) {
+          moveX = (toBallX / distBall) * 0.85;
+          moveY = (toBallY / distBall) * 0.85;
+          sprint = false;
+        }
+      } else if (!isHuman && player.role !== 'gk') {
+        moveX *= 0.88;
+        moveY *= 0.88;
+        sprint = false;
+      }
+
+      const speedOverride = isHumanSidePlayer
+        ? HUMAN_PLAYER_MAX_SPEED
+        : DIFFICULTY_CONFIG[this.difficulty].cpuMaxSpeed;
+
+      stepPlayerPhysics(player, dt, moveX, moveY, sprint, speedOverride);
+
+      if (cmd.kickHeld) {
+        player.charge = Math.min(1, player.charge + dt * 1.15);
+      }
+
+      if (cmd.passJustPressed) {
+        const distToBall = Math.hypot(
+          this.ball.pos.x - player.pos.x,
+          this.ball.pos.y - player.pos.y,
+        );
+        if (
+          this.ball.possessedByPlayerId === player.id ||
+          distToBall <= player.radius + this.ball.radius + 12
+        ) {
+          const receiver = executeDirectedPass(player, teammates, this.ball, cmd.moveX, cmd.moveY);
+          this.audio.play('pass');
+          if (receiver) {
+            if (player.team === humanTeam) {
+              const idx = humanSquad.findIndex((m) => m.id === receiver.id);
+              if (idx >= 0) this.activeP1Index = idx;
+            } else if (this.mode === 'pvp' && player.team === 'team2') {
+              const idx = this.team2.findIndex((m) => m.id === receiver.id);
+              if (idx >= 0) this.activeP2Index = idx;
+            }
+          }
+        }
+      }
+
+      const releasedShot = cmd.kickJustReleased;
+      const shotPower = releasedShot ? Math.max(0.45, player.charge) : player.charge;
+      let didDirectShot = false;
+
+      if (releasedShot && isHuman) {
+        const distToBall = Math.hypot(
+          this.ball.pos.x - player.pos.x,
+          this.ball.pos.y - player.pos.y,
+        );
+        const canShoot =
+          this.ball.possessedByPlayerId === player.id ||
+          distToBall <= player.radius + this.ball.radius + 16;
+
+        if (canShoot) {
+          const isRedTeam = player.team === 'team2';
+          const attackingRight = player.team === 'team1';
+          const goalTargetX = attackingRight
+            ? PITCH_CONFIG.width - PITCH_CONFIG.marginX
+            : PITCH_CONFIG.marginX;
+
+          const offsetRatio = Math.max(
+            -0.65,
+            Math.min(
+              0.65,
+              (player.pos.y - PITCH_CONFIG.height * 0.5) / (PITCH_CONFIG.goalWidth * 0.65),
+            ),
+          );
+          const goalTargetY =
+            PITCH_CONFIG.height * 0.5 - offsetRatio * (PITCH_CONFIG.goalWidth * 0.28);
+
+          const toGoalX = goalTargetX - this.ball.pos.x;
+          const toGoalY = goalTargetY - this.ball.pos.y;
+          const goalDist = Math.max(1, Math.hypot(toGoalX, toGoalY));
+          const normGoalX = toGoalX / goalDist;
+          const normGoalY = toGoalY / goalDist;
+
+          const inputMag = Math.hypot(cmd.moveX, cmd.moveY);
+          let dirX: number;
+          let dirY: number;
+
+          if (inputMag > 0.15) {
+            const normInputX = cmd.moveX / inputMag;
+            const normInputY = cmd.moveY / inputMag;
+
+            const aimDot = normInputX * normGoalX + normInputY * normGoalY;
+            const baseAssist = isRedTeam ? 0.52 : 0.25;
+            const assist = aimDot > 0.2 ? baseAssist : isRedTeam ? 0.22 : 0;
+
+            const mixX = normInputX * (1 - assist) + normGoalX * assist;
+            const mixY = normInputY * (1 - assist) + normGoalY * assist;
+            const mixLen = Math.max(0.001, Math.hypot(mixX, mixY));
+
+            dirX = mixX / mixLen;
+            dirY = mixY / mixLen;
+          } else {
+            dirX = normGoalX;
+            dirY = normGoalY;
+          }
+
+          if (isRedTeam && goalDist > 260) {
+            dirY *= 0.82;
+            const reLen = Math.max(0.001, Math.hypot(dirX, dirY));
+            dirX /= reLen;
+            dirY /= reLen;
+          }
+
+          const minShotSpeed = isRedTeam ? 410 : 380;
+          const maxShotSpeed = isRedTeam ? 740 : 760;
+          const shotSpeed = minShotSpeed + (maxShotSpeed - minShotSpeed) * Math.min(1, shotPower);
+
+          this.ball.possessedByPlayerId = null;
+          this.ball.pos.x = player.pos.x + dirX * (player.radius + this.ball.radius + 4);
+          this.ball.pos.y = player.pos.y + dirY * (player.radius + this.ball.radius + 4);
+          this.ball.vel.x = dirX * shotSpeed;
+          this.ball.vel.y = dirY * shotSpeed;
+          this.ball.spin = Math.max(-1, Math.min(1, dirY * 0.72 * shotPower));
+
+          player.kickCooldown = 0.24;
+          player.charge = 0;
+          didDirectShot = true;
+          this.audio.play('kick');
+        }
+      }
+
+      if (!didDirectShot) {
+        const touched = resolvePlayerBallCollision(player, this.ball, shotPower, releasedShot);
+
+        if (touched) {
+          if (isHumanSidePlayer) {
+            this.assignControlToPlayer(player.id);
+          }
+          if (releasedShot || shotPower > 0.34) {
+            this.audio.play('kick');
+          }
+        }
+      }
+
+      if (releasedShot) {
+        player.charge = 0;
+      }
+    }
+
+    resolvePlayerSeparations(allPlayers);
+
+    if (this.ball.possessedByPlayerId) {
+      const carrier = allPlayers.find((p) => p.id === this.ball.possessedByPlayerId);
+      if (carrier) {
+        if (this.isHumanTeamPlayer(carrier.team)) {
+          this.assignControlToPlayer(carrier.id);
+        }
+        updateBallPossessionDribble(carrier, this.ball, dt);
+
+        if (!this.isHumanTeamPlayer(carrier.team)) {
+          const ballSpeed = Math.hypot(this.ball.vel.x, this.ball.vel.y);
+          if (ballSpeed < 4 && carrier.kickCooldown <= 0) {
+            const teammates = carrier.team === 'team1' ? this.team1 : this.team2;
+            const forwardDirX = carrier.team === 'team1' ? 1 : -1;
+            const receiver = executeDirectedPass(carrier, teammates, this.ball, forwardDirX, 0);
+            if (!receiver) {
+              this.ball.possessedByPlayerId = null;
+              this.ball.vel.x = forwardDirX * 190;
+              this.ball.vel.y = 0;
+              carrier.kickCooldown = 0.25;
+            }
+            this.audio.play('pass');
+          }
+        }
+      } else {
+        this.ball.possessedByPlayerId = null;
+      }
+    }
+
+    stepBallPhysics(this.ball, dt);
+    this.stepReferee(dt);
+
+    this.clearInputEdgeFlags();
+
+    const goalCheck = checkGoalScored(this.ball);
+    if (goalCheck.scoredBy) {
+      this.handleGoalScored(goalCheck.scoredBy);
+    }
+  }
+
+  private cycleControlledPlayer(team: TeamId): void {
+    const squad = team === 'team1' ? this.team1 : this.team2;
+    const outfieldIndices = squad
+      .map((p, idx) => ({ p, idx }))
+      .filter(({ p }) => p.role !== 'gk')
+      .map(({ idx }) => idx);
+
+    if (outfieldIndices.length === 0) return;
+
+    const isP2Target = this.mode === 'pvp' && team === 'team2';
+    const currentIdx = isP2Target ? this.activeP2Index : this.activeP1Index;
+    const posInList = outfieldIndices.indexOf(currentIdx);
+    const nextIdx =
+      outfieldIndices[(posInList + 1) % outfieldIndices.length] ?? outfieldIndices[0]!;
+
+    if (isP2Target) {
+      this.activeP2Index = nextIdx;
+    } else {
+      this.activeP1Index = nextIdx;
+    }
+  }
+
+  private stepReferee(dt: number): void {
+    const minX = PITCH_CONFIG.marginX + 60;
+    const maxX = PITCH_CONFIG.width - PITCH_CONFIG.marginX - 60;
+    const desiredX = Math.max(minX, Math.min(maxX, this.ball.pos.x - 45));
+    const desiredY =
+      this.ball.pos.y < PITCH_CONFIG.height * 0.5
+        ? PITCH_CONFIG.height - PITCH_CONFIG.marginY - 34
+        : PITCH_CONFIG.marginY + 34;
+
+    const dx = desiredX - this.referee.pos.x;
+    const dy = desiredY - this.referee.pos.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > 4) {
+      const step = Math.min(dist, this.referee.speed * dt);
+      this.referee.pos.x += (dx / dist) * step;
+      this.referee.pos.y += (dy / dist) * step;
+    }
+  }
+
+  private handleGoalScored(scoringTeam: TeamId): void {
+    const isHumanScored = this.isHumanTeamPlayer(scoringTeam);
+
+    if (this.isAiOpponentMode()) {
+      if (isHumanScored) {
+        this.player1Score += 1;
+      } else {
+        this.player2Score += 1;
+      }
+    } else if (scoringTeam === 'team1') {
+      this.player1Score += 1;
+    } else {
+      this.player2Score += 1;
+    }
+
+    const diff = this.player1Score - this.player2Score;
+    if (diff > this.bestGoalDiff) {
+      this.bestGoalDiff = diff;
+      this.saveBestGoalDiff(diff);
+    }
+
+    this.nextKickoffTeam = scoringTeam === 'team1' ? 'team2' : 'team1';
+    this.ball.possessedByPlayerId = null;
+    this.celebration = createGoalCelebration(scoringTeam);
+    this.audio.play('goal');
+    this.emitHud();
+  }
+
+  private finishMatch(): void {
+    this.finished = true;
+    this.running = false;
+    this.paused = false;
+
+    if (this.tournament) {
+      const team1ActualScore = this.isAiOpponentMode() ? this.player2Score : this.player1Score;
+      const team2ActualScore = this.isAiOpponentMode() ? this.player1Score : this.player2Score;
+
+      const outcome = resolveTournamentMatchResult(
+        this.tournament,
+        team1ActualScore,
+        team2ActualScore,
+      );
+      this.tournament = outcome.nextState;
+      this.humanEliminatedInTournament = outcome.humanEliminated;
+      this.victory = outcome.tournamentWon;
+      this.audio.play(this.victory ? 'victory' : 'fulltime');
+      this.emitHud();
+      this.renderFrame();
+
+      if (this.victory) {
+        this.startLoop();
+      } else {
+        this.stopLoop();
+      }
+      return;
+    }
+
+    this.victory = this.player1Score > this.player2Score;
+    this.audio.play(this.victory ? 'victory' : 'fulltime');
+    this.emitHud();
+    this.renderFrame();
+
+    if (this.victory) {
+      this.startLoop();
+    } else {
+      this.stopLoop();
+    }
+  }
+
+  private buildTournamentHudSnapshot(): TournamentHudSnapshot | null {
+    if (!this.tournament) return null;
+
+    const currentMatch = this.getCurrentTournamentMatch();
+
+    const stageLabel =
+      this.tournament.stage === 'champion'
+        ? 'CAMPEÃO DO TORNEIO'
+        : (currentMatch?.label ?? 'TORNEO');
+
+    const canAdvanceNextMatch = Boolean(
+      this.finished && this.tournament.active && !this.humanEliminatedInTournament && !this.victory,
+    );
+
+    return {
+      active: this.tournament.active,
+      stageLabel,
+      goldenGoal: this.goldenGoal,
+      canAdvanceNextMatch,
+      eliminated: this.humanEliminatedInTournament,
+      championName: this.tournament.champion?.name ?? null,
+      opponentName: this.getActiveOpponentName(),
+      opponentKit: this.getActiveOpponentKit(),
+      matches: this.tournament.matches.map((m) => ({
+        id: m.id,
+        label: m.label,
+        homeName: m.home.name,
+        awayName: m.away.name,
+        homeScore: m.homeScore,
+        awayScore: m.awayScore,
+      })),
+    };
+  }
+
+  private renderFrame(): void {
+    const ctx = this.canvas.getContext('2d');
+    if (!ctx) return;
+
+    const controlledIds = new Set<string>();
+    const carrierId = this.ball.possessedByPlayerId;
+
+    if (carrierId) {
+      controlledIds.add(carrierId);
+    } else {
+      const humanSquad = this.getHumanSquad();
+      const p1 = humanSquad[this.activeP1Index];
+      if (p1) controlledIds.add(p1.id);
+
+      if (this.mode === 'pvp') {
+        const p2 = this.team2[this.activeP2Index];
+        if (p2) controlledIds.add(p2.id);
+      }
+    }
+
+    renderSoccerScene({
+      ctx,
+      ball: this.ball,
+      players: [...this.team1, ...this.team2],
+      referee: this.referee,
+      controlledPlayerIds: controlledIds,
+      celebration: this.celebration,
+      elapsedTime: this.elapsedTime,
+      mode: this.mode,
+      opponentKit: this.getActiveOpponentKit(),
+      victory: {
+        finished: this.finished,
+        victory: this.victory,
+        player1Score: this.player1Score,
+        player2Score: this.player2Score,
+      },
+    });
+  }
+
+  private emitHud(): void {
+    this.onHudChange({
+      running: this.running,
+      paused: this.paused,
+      finished: this.finished,
+      victory: this.victory,
+      mode: this.mode,
+      humanTeam: this.getHumanTeam(),
+      player1Score: this.player1Score,
+      player2Score: this.player2Score,
+      bestGoalDiff: this.bestGoalDiff,
+      timeLeft: this.timeLeft,
+      matchDurationSeconds: this.matchDurationSeconds,
+      difficulty: this.difficulty,
+      isMuted: this.audio.isMuted(),
+      mobileSupported: SOCCER_RUNTIME_CONFIG.mobileSupported,
+      goldenGoal: this.goldenGoal,
+      opponentName: this.getActiveOpponentName(),
+      opponentKit: this.getActiveOpponentKit(),
+      tournament: this.buildTournamentHudSnapshot(),
+    });
+  }
+
+  private loadBestGoalDiff(): number {
+    if (typeof window === 'undefined') return 0;
+    try {
+      const raw = window.localStorage.getItem(BEST_GOAL_DIFF_STORAGE_KEY);
+      const parsed = raw ? Number.parseInt(raw, 10) : 0;
+      return Number.isFinite(parsed) ? parsed : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private saveBestGoalDiff(value: number): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(BEST_GOAL_DIFF_STORAGE_KEY, String(value));
+    } catch {
+      // Ignore storage quota or privacy mode errors
+    }
+  }
+}
