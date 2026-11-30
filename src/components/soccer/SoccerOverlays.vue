@@ -178,13 +178,25 @@
           </div>
         </div>
 
-        <button
-          type="button"
-          class="menu-btn-primary menu-btn-primary--start"
-          @click="handlePlayClick"
-        >
-          {{ currentMode === 'tournament' ? 'Start Torneo' : 'Play Match' }}
-        </button>
+        <div class="menu-action-bar">
+          <button
+            type="button"
+            class="menu-btn-primary menu-btn-primary--start play-match-inline"
+            @click="handlePlayClick"
+          >
+            {{ currentMode === 'tournament' ? 'Start Torneo' : 'Play Match' }}
+          </button>
+
+          <q-btn
+            color="deep-orange-9"
+            text-color="white"
+            label="Sair"
+            unelevated
+            no-caps
+            class="exit-btn-inline"
+            @click="exitGame"
+          />
+        </div>
       </div>
     </div>
 
@@ -347,6 +359,8 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
 import type { DifficultyLevel, GameMode, SoccerHudSnapshot } from '../../game/soccer/soccerTypes';
+import { useRouter } from 'vue-router';
+const router = useRouter();
 
 type HudOverlayProps = SoccerHudSnapshot & {
   matchDurationSeconds?: number;
@@ -363,10 +377,20 @@ const emit = defineEmits<{
   'resume-match': [];
   'restart-match': [];
   'exit-menu': [];
+  'exit-game': [];
   'select-mode': [mode: GameMode];
   'select-difficulty': [difficulty: DifficultyLevel];
   'select-duration': [durationSeconds: number];
 }>();
+
+const exitGame = () => {
+  emit('exit-game');
+  window.close();
+  // Troque '/home' ou '/menu' pela rota real da sua página inicial fora do jogo
+  if (router.currentRoute.value.path !== '/') {
+    router.push('/');
+  }
+};
 
 const gradientId = `menuVictoryGold-${useId()}`;
 
@@ -642,6 +666,31 @@ function handlePlayClick(): void {
 
 .menu-info-box span {
   color: #cbd5e1;
+}
+
+.menu-action-bar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.menu-action-bar .play-match-inline {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.menu-action-bar .exit-btn-inline {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  white-space: nowrap;
 }
 
 .menu-final-score {
