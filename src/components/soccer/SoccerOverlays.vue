@@ -1,6 +1,5 @@
 <template>
   <Teleport to="body">
-    <!-- Menu inicial -->
     <div
       v-if="!hud.running && !hud.paused && !hud.finished"
       class="menu-backdrop"
@@ -18,7 +17,6 @@
           3 outfield + 1 GK per team • Non-contact referee • Fast arcade action
         </p>
 
-        <!-- Modo de jogo -->
         <div class="menu-block">
           <span class="menu-label">GAME MODE</span>
           <div class="menu-row-3">
@@ -52,7 +50,6 @@
           </div>
         </div>
 
-        <!-- Prévia do torneio -->
         <div v-if="currentMode === 'tournament'" class="menu-tournament-preview">
           <div class="menu-tournament-title">MATA-MATA • 4 PARTICIPANTES</div>
           <template v-if="hud.tournament?.matches?.length">
@@ -77,7 +74,6 @@
           </template>
         </div>
 
-        <!-- Dificuldade da IA -->
         <div class="menu-block">
           <span class="menu-label">
             AI DIFFICULTY{{ currentMode === 'pvp' ? ' • N/A IN PVP' : '' }}
@@ -116,7 +112,6 @@
           </div>
         </div>
 
-        <!-- Duração da partida -->
         <div class="menu-block">
           <span class="menu-label">
             MATCH DURATION • {{ Math.round(currentDuration / 60) }} MIN
@@ -190,7 +185,7 @@
           <q-btn
             color="deep-orange-9"
             text-color="white"
-            label="Sair"
+            label="Exit Game"
             unelevated
             no-caps
             class="exit-btn-inline"
@@ -200,7 +195,6 @@
       </div>
     </div>
 
-    <!-- Modal de pausa -->
     <div
       v-else-if="hud.paused && !hud.finished"
       class="menu-backdrop"
