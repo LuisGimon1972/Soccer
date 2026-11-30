@@ -196,8 +196,6 @@ export class SoccerAudioController {
     if (typeof window === 'undefined') return;
     try {
       window.localStorage.setItem(MUTE_STORAGE_KEY, muted ? '1' : '0');
-    } catch {
-      // Ignore storage quota or privacy mode errors
-    }
+    } catch {}
   }
 }

@@ -964,8 +964,6 @@ export class SoccerEngine {
     if (typeof window === 'undefined') return;
     try {
       window.localStorage.setItem(BEST_GOAL_DIFF_STORAGE_KEY, String(value));
-    } catch {
-      // Ignore storage quota or privacy mode errors
-    }
+    } catch {}
   }
 }
