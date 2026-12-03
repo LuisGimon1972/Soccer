@@ -32,6 +32,11 @@ const ATLAS_COLS = 6;
 const ATLAS_ROWS = 6;
 const ATLAS_SRC = 'images/AtlasSoccer.png';
 
+// Ajuste estes valores para deixar os sprites maiores ou menores
+const PLAYER_SPRITE_HEIGHT = 64;
+const GK_SPRITE_HEIGHT = 66;
+const REF_SPRITE_HEIGHT = 60;
+
 let atlasImage: HTMLImageElement | null = null;
 let atlasLoaded = false;
 
@@ -300,28 +305,28 @@ function drawReferee(
   const vx = referee.targetX - referee.pos.x;
   const vy = referee.targetY - referee.pos.y;
   const speed = Math.hypot(vx, vy);
-  const bob = speed > 2 ? Math.sin(elapsedTime * 14) * 2 : Math.sin(elapsedTime * 5) * 0.8;
+  const bob = speed > 2 ? Math.sin(elapsedTime * 14) * 2.2 : Math.sin(elapsedTime * 5) * 0.9;
 
   ctx.save();
   ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
   ctx.beginPath();
-  ctx.ellipse(x, y + 11, 11, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 13, 14, 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (atlas) {
     const col = resolveSpriteColumn(vx, vy, elapsedTime, 0.4);
-    drawAtlasCell(ctx, atlas, 5, col, x, y + 4, 42, bob);
+    drawAtlasCell(ctx, atlas, 5, col, x, y + 5, REF_SPRITE_HEIGHT, bob);
   } else {
     ctx.fillStyle = '#eab308';
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(x, y + bob, 11, 0, Math.PI * 2);
+    ctx.arc(x, y + bob, 14, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 8px system-ui, -apple-system, sans-serif';
+    ctx.font = 'bold 9px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('REF', x, y + bob + 0.5);
@@ -363,16 +368,19 @@ function drawPlayer(
   const labelColor = useYellowKit || useWhiteKit ? '#0f172a' : '#ffffff';
 
   const speed = Math.hypot(player.vel.x, player.vel.y);
-  const walkBob = speed > 14 ? Math.sin(elapsedTime * 16 + x * 0.05) * 2.2 : 0;
+  const walkBob = speed > 14 ? Math.sin(elapsedTime * 16 + x * 0.05) * 2.5 : 0;
+
+  const spriteHeight = player.role === 'gk' ? GK_SPRITE_HEIGHT : PLAYER_SPRITE_HEIGHT;
+  const visualRadius = Math.max(player.radius * 1.25, spriteHeight * 0.34);
 
   ctx.save();
 
   if (hasPossession) {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 2.2;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
-    ctx.ellipse(x, y + 4, player.radius + 9, (player.radius + 9) * 0.65, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 5, visualRadius + 9, (visualRadius + 9) * 0.65, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -381,9 +389,9 @@ function drawPlayer(
   ctx.beginPath();
   ctx.ellipse(
     x,
-    y + player.radius * 0.72,
-    player.radius * 0.95,
-    player.radius * 0.42,
+    y + visualRadius * 0.72,
+    visualRadius * 0.95,
+    visualRadius * 0.42,
     0,
     0,
     Math.PI * 2,
@@ -393,13 +401,13 @@ function drawPlayer(
   if (showIndicator) {
     const pulse = 1 + Math.sin(elapsedTime * 8) * 0.07;
     ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.ellipse(
       x,
-      y + 3,
-      (player.radius + 6) * pulse,
-      (player.radius + 6) * 0.68 * pulse,
+      y + 4,
+      (visualRadius + 6) * pulse,
+      (visualRadius + 6) * 0.68 * pulse,
       0,
       0,
       Math.PI * 2,
@@ -415,29 +423,28 @@ function drawPlayer(
       : player.role === 'gk'
         ? resolveGoalkeeperSpriteColumn(player, elapsedTime, phaseOffset)
         : resolveSpriteColumn(player.vel.x, player.vel.y, elapsedTime, phaseOffset);
-    const spriteHeight = player.role === 'gk' ? 46 : 44;
-    drawAtlasCell(ctx, atlas, row, col, x, y + 4, spriteHeight, walkBob);
+    drawAtlasCell(ctx, atlas, row, col, x, y + 5, spriteHeight, walkBob);
   } else {
     ctx.fillStyle = player.role === 'gk' ? lightColor : baseColor;
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(x, y, player.radius, 0, Math.PI * 2);
+    ctx.arc(x, y, visualRadius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = labelColor;
-    ctx.font = 'bold 9px system-ui, -apple-system, sans-serif';
+    ctx.font = 'bold 10px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(player.role.toUpperCase(), x, y + 0.5);
   }
 
   if (showIndicator || player.stamina < 99) {
-    const stamW = 24;
-    const stamH = 3.5;
+    const stamW = 28;
+    const stamH = 4;
     const stamX = x - stamW * 0.5;
-    const stamY = y + player.radius + 7;
+    const stamY = y + visualRadius + 7;
     const ratio = Math.max(0, Math.min(1, player.stamina / 100));
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
@@ -448,10 +455,10 @@ function drawPlayer(
   }
 
   if (player.charge > 0.02) {
-    const barW = 28;
+    const barW = 32;
     const barH = 5;
     const barX = x - barW * 0.5;
-    const barY = y - player.radius - 26;
+    const barY = y - spriteHeight * 0.58 - 10;
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.fillRect(barX, barY, barW, barH);
