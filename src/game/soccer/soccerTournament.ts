@@ -1,6 +1,7 @@
 import type { KitVariant, TeamId } from './soccerTypes';
 
 export type TournamentStage = 'semifinal_1' | 'semifinal_2' | 'final' | 'champion';
+export type ActiveTournamentStage = Exclude<TournamentStage, 'champion'>;
 
 export interface TournamentEntrant {
   id: string;
@@ -12,7 +13,7 @@ export interface TournamentEntrant {
 
 export interface TournamentMatch {
   id: string;
-  stage: Exclude<TournamentStage, 'champion'>;
+  stage: ActiveTournamentStage;
   label: string;
   home: TournamentEntrant;
   away: TournamentEntrant;
@@ -29,78 +30,117 @@ export interface TournamentState {
   champion: TournamentEntrant | null;
 }
 
-function createAtlasWhiteAiEntrant(): TournamentEntrant {
+export interface TournamentMatchResolution {
+  nextState: TournamentState;
+  humanEliminated: boolean;
+  tournamentWon: boolean;
+}
+
+function getOpponentSlot(humanSlot: TeamId): TeamId {
+  return humanSlot === 'team1' ? 'team2' : 'team1';
+}
+
+function createHumanEntrant(teamSlot: TeamId): TournamentEntrant {
+  return {
+    id: 'p1-human',
+    name: 'P1 (VOCÊ)',
+    isHuman: true,
+    teamSlot,
+    kit: 'default',
+  };
+}
+
+function createTitanAiEntrant(teamSlot: TeamId): TournamentEntrant {
+  return {
+    id: 'cpu-titan',
+    name: 'TITAN UNITED',
+    isHuman: false,
+    teamSlot,
+    kit: 'default',
+  };
+}
+
+function createAtlasWhiteAiEntrant(teamSlot: TeamId): TournamentEntrant {
   return {
     id: 'cpu-atlas-fila3',
     name: 'ATLAS (FILA 3)',
     isHuman: false,
-    teamSlot: 'team1',
+    teamSlot,
     kit: 'white',
   };
 }
 
-function createFinalYellowAiEntrant(): TournamentEntrant {
+function createFinalYellowAiEntrant(teamSlot: TeamId): TournamentEntrant {
   return {
     id: 'cpu-final-fila0',
     name: 'FINAL • FILA 0 (AMARELO)',
     isHuman: false,
-    teamSlot: 'team1',
+    teamSlot,
     kit: 'yellow',
   };
 }
 
+function createMatch(
+  id: string,
+  stage: ActiveTournamentStage,
+  label: string,
+  home: TournamentEntrant,
+  away: TournamentEntrant,
+): TournamentMatch {
+  return {
+    id,
+    stage,
+    label,
+    home,
+    away,
+    homeScore: null,
+    awayScore: null,
+    winnerId: null,
+  };
+}
+
+function normalizeAdvancingEntrant(
+  entrant: TournamentEntrant,
+  teamSlot: TeamId,
+): TournamentEntrant {
+  return entrant.isHuman ? { ...entrant, teamSlot, kit: 'default' } : { ...entrant, teamSlot };
+}
+
+function cloneMatches(matches: readonly TournamentMatch[]): TournamentMatch[] {
+  return matches.map((match) => ({
+    ...match,
+    home: { ...match.home },
+    away: { ...match.away },
+  }));
+}
+
 export function createFourTeamKnockout(humanSlot: TeamId = 'team2'): TournamentState {
-  const humanEntrant: TournamentEntrant = {
-    id: 'p1-human',
-    name: 'P1 (VOCÊ)',
-    isHuman: true,
-    teamSlot: 'team2',
-    kit: 'default',
-  };
+  const cpuSlot = getOpponentSlot(humanSlot);
+  const humanEntrant = createHumanEntrant(humanSlot);
 
-  const cpuTitan: TournamentEntrant = {
-    id: 'cpu-titan',
-    name: 'TITAN UNITED',
-    isHuman: false,
-    teamSlot: 'team1',
-    kit: 'default',
-  };
+  const firstMatch = createMatch(
+    'sf1',
+    'semifinal_1',
+    'SEMIFINAL 1',
+    createTitanAiEntrant(cpuSlot),
+    humanEntrant,
+  );
 
-  const cpuAtlasFila3 = createAtlasWhiteAiEntrant();
-  const cpuFinalFila0 = createFinalYellowAiEntrant();
+  const secondMatch = createMatch(
+    'sf2',
+    'semifinal_2',
+    'SEMIFINAL 2 • ATLAS (FILA 3)',
+    createAtlasWhiteAiEntrant(cpuSlot),
+    humanEntrant,
+  );
 
-  const firstMatch: TournamentMatch = {
-    id: 'sf1',
-    stage: 'semifinal_1',
-    label: 'SEMIFINAL 1',
-    home: humanSlot === 'team1' ? cpuTitan : cpuTitan,
-    away: humanEntrant,
-    homeScore: null,
-    awayScore: null,
-    winnerId: null,
-  };
-
-  const secondMatch: TournamentMatch = {
-    id: 'sf2',
-    stage: 'semifinal_2',
-    label: 'SEMIFINAL 2 • ATLAS (FILA 3)',
-    home: cpuAtlasFila3,
-    away: humanEntrant,
-    homeScore: null,
-    awayScore: null,
-    winnerId: null,
-  };
-
-  const finalMatch: TournamentMatch = {
-    id: 'final',
-    stage: 'final',
-    label: 'FINAL DO TORNEIO • FILA 0',
-    home: cpuFinalFila0,
-    away: humanEntrant,
-    homeScore: null,
-    awayScore: null,
-    winnerId: null,
-  };
+  const finalMatch = createMatch(
+    'final',
+    'final',
+    'FINAL DO TORNEIO • FILA 0',
+    createFinalYellowAiEntrant(cpuSlot),
+    humanEntrant,
+  );
 
   return {
     active: true,
@@ -115,13 +155,10 @@ export function resolveTournamentMatchResult(
   state: TournamentState,
   team1Score: number,
   team2Score: number,
-): {
-  nextState: TournamentState;
-  humanEliminated: boolean;
-  tournamentWon: boolean;
-} {
-  const matches = state.matches.map((m) => ({ ...m }));
+): TournamentMatchResolution {
+  const matches = cloneMatches(state.matches);
   const current = matches[state.currentMatchIndex];
+
   if (!current) {
     return { nextState: state, humanEliminated: false, tournamentWon: false };
   }
@@ -129,6 +166,7 @@ export function resolveTournamentMatchResult(
   current.homeScore = team1Score;
   current.awayScore = team2Score;
 
+  // Em empates, mantemos a mesma regra anterior (team2 vence) caso não haja desempate prévio
   const team1Won = team1Score > team2Score;
   const winner = team1Won ? current.home : current.away;
   const loser = team1Won ? current.away : current.home;
@@ -148,13 +186,13 @@ export function resolveTournamentMatchResult(
   }
 
   if (current.stage === 'semifinal_1') {
-    const atlasMatch = matches[1];
-    if (atlasMatch) {
-      atlasMatch.home = createAtlasWhiteAiEntrant();
-      atlasMatch.away = winner.isHuman
-        ? { ...winner, teamSlot: 'team2', kit: 'default' }
-        : { ...winner, teamSlot: 'team2' };
+    const nextMatch = matches[1];
+    if (nextMatch) {
+      const cpuSlot = getOpponentSlot(current.away.teamSlot);
+      nextMatch.home = createAtlasWhiteAiEntrant(cpuSlot);
+      nextMatch.away = normalizeAdvancingEntrant(winner, current.away.teamSlot);
     }
+
     return {
       nextState: {
         ...state,
@@ -168,13 +206,13 @@ export function resolveTournamentMatchResult(
   }
 
   if (current.stage === 'semifinal_2') {
-    const finalMatch = matches[2];
-    if (finalMatch) {
-      finalMatch.home = createFinalYellowAiEntrant();
-      finalMatch.away = winner.isHuman
-        ? { ...winner, teamSlot: 'team2', kit: 'default' }
-        : { ...winner, teamSlot: 'team2' };
+    const nextMatch = matches[2];
+    if (nextMatch) {
+      const cpuSlot = getOpponentSlot(current.away.teamSlot);
+      nextMatch.home = createFinalYellowAiEntrant(cpuSlot);
+      nextMatch.away = normalizeAdvancingEntrant(winner, current.away.teamSlot);
     }
+
     return {
       nextState: {
         ...state,

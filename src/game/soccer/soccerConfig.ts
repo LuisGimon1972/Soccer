@@ -7,13 +7,22 @@ export interface RoleFormationSpec {
   isGoalkeeper?: boolean;
 }
 
+export interface DifficultySpec {
+  cpuMaxSpeed: number;
+  cpuReactionDelay: number;
+  cpuKickPower: number;
+  positionDeadZone: number;
+}
+
+const FIXED_FPS = 60;
+
 export const SOCCER_RUNTIME_CONFIG = {
   defaultLocale: 'en' as const,
   defaultMode: 'pve' as GameMode,
   defaultDifficulty: 'medium' as DifficultyLevel,
   mobileSupported: true,
   maxDeltaSeconds: 0.05,
-  fixedStepSeconds: 1 / 60,
+  fixedStepSeconds: 1 / FIXED_FPS,
 } as const;
 
 export const PITCH_CONFIG = {
@@ -49,15 +58,7 @@ export const TEAM_FORMATION_SPECS: readonly RoleFormationSpec[] = [
   { role: 'fwd', xRatio: 0.44, yRatio: 0.72 },
 ] as const;
 
-export const DIFFICULTY_CONFIG: Record<
-  DifficultyLevel,
-  {
-    cpuMaxSpeed: number;
-    cpuReactionDelay: number;
-    cpuKickPower: number;
-    positionDeadZone: number;
-  }
-> = {
+export const DIFFICULTY_CONFIG: Record<DifficultyLevel, DifficultySpec> = {
   easy: {
     cpuMaxSpeed: 120,
     cpuReactionDelay: 0.28,

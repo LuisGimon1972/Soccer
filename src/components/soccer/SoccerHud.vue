@@ -18,7 +18,7 @@
         </strong>
       </div>
 
-      <div class="stat-pill" title="Best goal differential">
+      <div class="stat-pill hud-best" title="Best goal differential">
         <span class="stat-label">BEST</span>
         <strong class="stat-value">{{ formattedBestDiff }}</strong>
       </div>
@@ -136,15 +136,15 @@ const difficultyLabel = computed(() => {
 <style scoped>
 .soccer-hud {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
   width: 100%;
   max-width: 960px;
-  margin: 0 auto 10px;
-  padding: 10px 14px;
-  border-radius: 12px;
+  margin: 0 auto;
+  padding: 5px 8px;
+  border-radius: 10px;
   background: rgba(15, 23, 42, 0.92);
   border: 1px solid rgba(148, 163, 184, 0.22);
   color: #f8fafc;
@@ -160,8 +160,8 @@ const difficultyLabel = computed(() => {
 .hud-group {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 5px;
 }
 
 .score-pill,
@@ -169,15 +169,15 @@ const difficultyLabel = computed(() => {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 8px;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 7px;
   background: rgba(30, 41, 59, 0.9);
   border: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 .team-label {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.04em;
 }
@@ -191,9 +191,9 @@ const difficultyLabel = computed(() => {
 }
 
 .score-num {
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 800;
-  min-width: 14px;
+  min-width: 12px;
   text-align: center;
 }
 
@@ -202,14 +202,14 @@ const difficultyLabel = computed(() => {
 }
 
 .stat-label {
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: #94a3b8;
 }
 
 .stat-value {
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 700;
   color: #f8fafc;
 }
@@ -227,9 +227,9 @@ const difficultyLabel = computed(() => {
 .diff-badge {
   flex-shrink: 0;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 700;
-  padding: 4px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: rgba(56, 189, 248, 0.14);
   color: #7dd3fc;
@@ -251,12 +251,12 @@ const difficultyLabel = computed(() => {
 .hud-btn {
   flex-shrink: 0;
   white-space: nowrap;
-  padding: 6px 11px;
-  border-radius: 8px;
+  padding: 4px 8px;
+  border-radius: 7px;
   border: 1px solid rgba(148, 163, 184, 0.28);
   background: rgba(30, 41, 59, 0.95);
   color: #f8fafc;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   box-sizing: border-box;
@@ -277,5 +277,22 @@ const difficultyLabel = computed(() => {
 
 .hud-btn.danger:hover {
   background: rgba(127, 29, 29, 0.55);
+}
+
+@media (max-width: 720px), (max-height: 400px) {
+  .hud-center,
+  .hud-best {
+    display: none;
+  }
+
+  .soccer-hud {
+    padding: 3px 6px;
+    gap: 4px;
+  }
+
+  .hud-btn {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
 }
 </style>

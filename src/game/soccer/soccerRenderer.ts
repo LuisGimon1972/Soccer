@@ -28,14 +28,52 @@ export interface RenderSoccerSceneParams {
   victory?: VictoryVisualState;
 }
 
+type RenderableEntity =
+  | { kind: 'referee'; y: number }
+  | { kind: 'ball'; y: number }
+  | { kind: 'player'; y: number; player: PlayerState };
+
+interface KitPalette {
+  spriteRow: number;
+  baseColor: string;
+  lightColor: string;
+  strokeColor: string;
+  labelColor: string;
+  goalFill: string;
+  goalStroke: string;
+}
+
 const ATLAS_COLS = 6;
 const ATLAS_ROWS = 6;
+const ATLAS_PADDING_RATIO = 0.04;
 const ATLAS_SRC = 'images/AtlasSoccer.png';
 
 // Ajuste estes valores para deixar os sprites maiores ou menores
 const PLAYER_SPRITE_HEIGHT = 64;
 const GK_SPRITE_HEIGHT = 66;
 const REF_SPRITE_HEIGHT = 60;
+
+const PITCH_COLORS = {
+  background: '#0b1726',
+  stripeEven: '#1b6b38',
+  stripeOdd: '#165c30',
+  line: 'rgba(248, 250, 252, 0.85)',
+  netLine: 'rgba(241, 245, 249, 0.25)',
+  rightGoalFill: 'rgba(248, 113, 113, 0.16)',
+  rightGoalStroke: '#f87171',
+} as const;
+
+const PITCH_MARKINGS = {
+  stripeCount: 12,
+  centerCircleRadius: 62,
+  centerSpotRadius: 4,
+  penAreaW: 108,
+  penAreaH: 220,
+  goalBoxW: 42,
+  goalBoxH: 126,
+  goalDepth: 26,
+  netStep: 8,
+} as const;
 
 let atlasImage: HTMLImageElement | null = null;
 let atlasLoaded = false;
@@ -63,6 +101,66 @@ function ensureAtlasLoaded(): HTMLImageElement | null {
     : null;
 }
 
+function resolveKitPalette(
+  team: PlayerState['team'],
+  mode: GameMode,
+  opponentKit: KitVariant,
+): KitPalette {
+  const isTeam1 = team === 'team1';
+
+  if (mode === 'tournament' && isTeam1) {
+    if (opponentKit === 'yellow') {
+      return {
+        spriteRow: 0,
+        baseColor: '#eab308',
+        lightColor: '#fde047',
+        strokeColor: '#0f172a',
+        labelColor: '#0f172a',
+        goalFill: 'rgba(250, 204, 21, 0.18)',
+        goalStroke: '#facc15',
+      };
+    }
+    if (opponentKit === 'white') {
+      return {
+        spriteRow: 3,
+        baseColor: '#f8fafc',
+        lightColor: '#ffffff',
+        strokeColor: '#0f172a',
+        labelColor: '#0f172a',
+        goalFill: 'rgba(248, 250, 252, 0.16)',
+        goalStroke: '#f8fafc',
+      };
+    }
+  }
+
+  if (isTeam1) {
+    return {
+      spriteRow: 2,
+      baseColor: '#2563eb',
+      lightColor: '#60a5fa',
+      strokeColor: '#f8fafc',
+      labelColor: '#ffffff',
+      goalFill: 'rgba(56, 189, 248, 0.16)',
+      goalStroke: '#38bdf8',
+    };
+  }
+
+  return {
+    spriteRow: 1,
+    baseColor: '#dc2626',
+    lightColor: '#f87171',
+    strokeColor: '#f8fafc',
+    labelColor: '#ffffff',
+    goalFill: PITCH_COLORS.rightGoalFill,
+    goalStroke: PITCH_COLORS.rightGoalStroke,
+  };
+}
+
+function getPlayerSpriteRow(player: PlayerState, mode: GameMode, opponentKit: KitVariant): number {
+  if (player.role === 'gk') return 4;
+  return resolveKitPalette(player.team, mode, opponentKit).spriteRow;
+}
+
 function resolveSpriteColumn(vx: number, vy: number, elapsedTime: number, phaseOffset = 0): number {
   const speed = Math.hypot(vx, vy);
   if (speed < 12) {
@@ -70,18 +168,17 @@ function resolveSpriteColumn(vx: number, vy: number, elapsedTime: number, phaseO
   }
 
   if (Math.abs(vx) >= Math.abs(vy)) {
-    if (vx >= 0) {
-      return 1;
-    }
+    if (vx >= 0) return 1;
     const stride = Math.floor((elapsedTime * 8 + phaseOffset) % 2);
     return stride === 0 ? 3 : 4;
   }
+
   return vy < 0 ? 2 : 0;
 }
 
 function isAiGoalkeeper(player: PlayerState, mode: GameMode): boolean {
   if (player.role !== 'gk') return false;
-  return mode === 'pve' || mode === 'tournament' ? player.team === 'team1' : false;
+  return (mode === 'pve' || mode === 'tournament') && player.team === 'team1';
 }
 
 function resolveGoalkeeperSpriteColumn(
@@ -98,15 +195,6 @@ function resolveGoalkeeperSpriteColumn(
   return stride === 0 ? 1 : 3;
 }
 
-function getPlayerSpriteRow(player: PlayerState, mode: GameMode, opponentKit: KitVariant): number {
-  if (player.role === 'gk') return 4;
-  if (mode === 'tournament' && player.team === 'team1') {
-    if (opponentKit === 'yellow') return 0;
-    if (opponentKit === 'white') return 3;
-  }
-  return player.team === 'team1' ? 2 : 1;
-}
-
 function drawAtlasCell(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -120,8 +208,8 @@ function drawAtlasCell(
   const cellW = img.naturalWidth / ATLAS_COLS;
   const cellH = img.naturalHeight / ATLAS_ROWS;
 
-  const padX = cellW * 0.04;
-  const padY = cellH * 0.04;
+  const padX = cellW * ATLAS_PADDING_RATIO;
+  const padY = cellH * ATLAS_PADDING_RATIO;
   const sx = col * cellW + padX;
   const sy = row * cellH + padY;
   const sw = Math.max(1, cellW - padX * 2);
@@ -136,6 +224,94 @@ function drawAtlasCell(
   ctx.drawImage(img, sx, sy, sw, sh, dx, dy, drawW, drawH);
 }
 
+function drawPitch(ctx: CanvasRenderingContext2D, mode: GameMode, opponentKit: KitVariant): void {
+  const { width, height, marginX, marginY, goalWidth } = PITCH_CONFIG;
+  const {
+    stripeCount,
+    centerCircleRadius,
+    centerSpotRadius,
+    penAreaW,
+    penAreaH,
+    goalBoxW,
+    goalBoxH,
+    goalDepth,
+    netStep,
+  } = PITCH_MARKINGS;
+
+  ctx.fillStyle = PITCH_COLORS.background;
+  ctx.fillRect(0, 0, width, height);
+
+  const pitchLeft = marginX;
+  const pitchTop = marginY;
+  const pitchWidth = width - marginX * 2;
+  const pitchHeight = height - marginY * 2;
+
+  const stripeWidth = pitchWidth / stripeCount;
+  for (let i = 0; i < stripeCount; i += 1) {
+    ctx.fillStyle = i % 2 === 0 ? PITCH_COLORS.stripeEven : PITCH_COLORS.stripeOdd;
+    ctx.fillRect(pitchLeft + i * stripeWidth, pitchTop, stripeWidth + 0.5, pitchHeight);
+  }
+
+  ctx.strokeStyle = PITCH_COLORS.line;
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(pitchLeft, pitchTop, pitchWidth, pitchHeight);
+
+  const midX = pitchLeft + pitchWidth * 0.5;
+  const midY = pitchTop + pitchHeight * 0.5;
+
+  ctx.beginPath();
+  ctx.moveTo(midX, pitchTop);
+  ctx.lineTo(midX, pitchTop + pitchHeight);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(midX, midY, centerCircleRadius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(midX, midY, centerSpotRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  const penAreaTop = midY - penAreaH * 0.5;
+  ctx.strokeRect(pitchLeft, penAreaTop, penAreaW, penAreaH);
+  ctx.strokeRect(pitchLeft + pitchWidth - penAreaW, penAreaTop, penAreaW, penAreaH);
+
+  const goalBoxTop = midY - goalBoxH * 0.5;
+  ctx.strokeRect(pitchLeft, goalBoxTop, goalBoxW, goalBoxH);
+  ctx.strokeRect(pitchLeft + pitchWidth - goalBoxW, goalBoxTop, goalBoxW, goalBoxH);
+
+  const goalHalf = goalWidth * 0.5;
+  const goalTop = midY - goalHalf;
+  const leftPalette = resolveKitPalette('team1', mode, opponentKit);
+
+  ctx.fillStyle = leftPalette.goalFill;
+  ctx.fillRect(pitchLeft - goalDepth, goalTop, goalDepth, goalWidth);
+  ctx.strokeStyle = leftPalette.goalStroke;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(pitchLeft - goalDepth, goalTop, goalDepth, goalWidth);
+
+  ctx.fillStyle = PITCH_COLORS.rightGoalFill;
+  ctx.fillRect(pitchLeft + pitchWidth, goalTop, goalDepth, goalWidth);
+  ctx.strokeStyle = PITCH_COLORS.rightGoalStroke;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(pitchLeft + pitchWidth, goalTop, goalDepth, goalWidth);
+
+  ctx.strokeStyle = PITCH_COLORS.netLine;
+  ctx.lineWidth = 1;
+  for (let y = goalTop + netStep; y < goalTop + goalWidth; y += netStep) {
+    ctx.beginPath();
+    ctx.moveTo(pitchLeft - goalDepth, y);
+    ctx.lineTo(pitchLeft, y);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(pitchLeft + pitchWidth, y);
+    ctx.lineTo(pitchLeft + pitchWidth + goalDepth, y);
+    ctx.stroke();
+  }
+}
+
 export function renderSoccerScene({
   ctx,
   ball,
@@ -147,7 +323,6 @@ export function renderSoccerScene({
   mode = 'pve',
   opponentKit = 'default',
 }: RenderSoccerSceneParams): void {
-  const { width, height, marginX, marginY } = PITCH_CONFIG;
   const atlas = ensureAtlasLoaded();
 
   ctx.save();
@@ -158,101 +333,7 @@ export function renderSoccerScene({
     ctx.translate(dx, dy);
   }
 
-  ctx.fillStyle = '#0b1726';
-  ctx.fillRect(0, 0, width, height);
-
-  const pitchLeft = marginX;
-  const pitchTop = marginY;
-  const pitchWidth = width - marginX * 2;
-  const pitchHeight = height - marginY * 2;
-
-  const stripeCount = 12;
-  const stripeWidth = pitchWidth / stripeCount;
-  for (let i = 0; i < stripeCount; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? '#1b6b38' : '#165c30';
-    ctx.fillRect(pitchLeft + i * stripeWidth, pitchTop, stripeWidth + 0.5, pitchHeight);
-  }
-
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(pitchLeft, pitchTop, pitchWidth, pitchHeight);
-
-  const midX = pitchLeft + pitchWidth * 0.5;
-  const midY = pitchTop + pitchHeight * 0.5;
-  ctx.beginPath();
-  ctx.moveTo(midX, pitchTop);
-  ctx.lineTo(midX, pitchTop + pitchHeight);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(midX, midY, 62, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.beginPath();
-  ctx.arc(midX, midY, 4, 0, Math.PI * 2);
-  ctx.fill();
-
-  const penAreaW = 108;
-  const penAreaH = 220;
-  const penAreaTop = midY - penAreaH * 0.5;
-  ctx.strokeRect(pitchLeft, penAreaTop, penAreaW, penAreaH);
-  ctx.strokeRect(pitchLeft + pitchWidth - penAreaW, penAreaTop, penAreaW, penAreaH);
-
-  const goalBoxW = 42;
-  const goalBoxH = 126;
-  const goalBoxTop = midY - goalBoxH * 0.5;
-  ctx.strokeRect(pitchLeft, goalBoxTop, goalBoxW, goalBoxH);
-  ctx.strokeRect(pitchLeft + pitchWidth - goalBoxW, goalBoxTop, goalBoxW, goalBoxH);
-
-  const goalDepth = 26;
-  const goalHalf = PITCH_CONFIG.goalWidth * 0.5;
-  const goalTop = midY - goalHalf;
-
-  const isTournamentTeam1 = mode === 'tournament';
-  const leftGoalFill =
-    isTournamentTeam1 && opponentKit === 'yellow'
-      ? 'rgba(250, 204, 21, 0.18)'
-      : isTournamentTeam1 && opponentKit === 'white'
-        ? 'rgba(248, 250, 252, 0.16)'
-        : 'rgba(56, 189, 248, 0.16)';
-  const leftGoalStroke =
-    isTournamentTeam1 && opponentKit === 'yellow'
-      ? '#facc15'
-      : isTournamentTeam1 && opponentKit === 'white'
-        ? '#f8fafc'
-        : '#38bdf8';
-
-  ctx.fillStyle = leftGoalFill;
-  ctx.fillRect(pitchLeft - goalDepth, goalTop, goalDepth, PITCH_CONFIG.goalWidth);
-  ctx.strokeStyle = leftGoalStroke;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(pitchLeft - goalDepth, goalTop, goalDepth, PITCH_CONFIG.goalWidth);
-
-  ctx.fillStyle = 'rgba(248, 113, 113, 0.16)';
-  ctx.fillRect(pitchLeft + pitchWidth, goalTop, goalDepth, PITCH_CONFIG.goalWidth);
-  ctx.strokeStyle = '#f87171';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(pitchLeft + pitchWidth, goalTop, goalDepth, PITCH_CONFIG.goalWidth);
-
-  ctx.strokeStyle = 'rgba(241, 245, 249, 0.25)';
-  ctx.lineWidth = 1;
-  for (let y = goalTop + 8; y < goalTop + PITCH_CONFIG.goalWidth; y += 8) {
-    ctx.beginPath();
-    ctx.moveTo(pitchLeft - goalDepth, y);
-    ctx.lineTo(pitchLeft, y);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(pitchLeft + pitchWidth, y);
-    ctx.lineTo(pitchLeft + pitchWidth + goalDepth, y);
-    ctx.stroke();
-  }
-
-  type RenderableEntity =
-    | { kind: 'referee'; y: number }
-    | { kind: 'ball'; y: number }
-    | { kind: 'player'; y: number; player: PlayerState };
+  drawPitch(ctx, mode, opponentKit);
 
   const entities: RenderableEntity[] = [
     { kind: 'referee', y: referee.pos.y },
@@ -335,6 +416,36 @@ function drawReferee(
   ctx.restore();
 }
 
+function drawStaminaBar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  stamina: number,
+): void {
+  const barW = 28;
+  const barH = 4;
+  const barX = x - barW * 0.5;
+  const ratio = Math.max(0, Math.min(1, stamina / 100));
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.fillRect(barX, y, barW, barH);
+
+  ctx.fillStyle = ratio > 0.45 ? '#38bdf8' : ratio > 0.2 ? '#facc15' : '#ef4444';
+  ctx.fillRect(barX, y, barW * ratio, barH);
+}
+
+function drawChargeBar(ctx: CanvasRenderingContext2D, x: number, y: number, charge: number): void {
+  const barW = 32;
+  const barH = 5;
+  const barX = x - barW * 0.5;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillRect(barX, y, barW, barH);
+
+  ctx.fillStyle = charge > 0.75 ? '#ef4444' : '#facc15';
+  ctx.fillRect(barX, y, barW * Math.min(1, charge), barH);
+}
+
 function drawPlayer(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
@@ -346,26 +457,7 @@ function drawPlayer(
   opponentKit: KitVariant,
 ): void {
   const { x, y } = player.pos;
-  const isTeam1 = player.team === 'team1';
-  const useYellowKit = mode === 'tournament' && isTeam1 && opponentKit === 'yellow';
-  const useWhiteKit = mode === 'tournament' && isTeam1 && opponentKit === 'white';
-
-  const baseColor = useYellowKit
-    ? '#eab308'
-    : useWhiteKit
-      ? '#f8fafc'
-      : isTeam1
-        ? '#2563eb'
-        : '#dc2626';
-  const lightColor = useYellowKit
-    ? '#fde047'
-    : useWhiteKit
-      ? '#ffffff'
-      : isTeam1
-        ? '#60a5fa'
-        : '#f87171';
-  const strokeColor = useYellowKit || useWhiteKit ? '#0f172a' : '#f8fafc';
-  const labelColor = useYellowKit || useWhiteKit ? '#0f172a' : '#ffffff';
+  const palette = resolveKitPalette(player.team, mode, opponentKit);
 
   const speed = Math.hypot(player.vel.x, player.vel.y);
   const walkBob = speed > 14 ? Math.sin(elapsedTime * 16 + x * 0.05) * 2.5 : 0;
@@ -425,15 +517,15 @@ function drawPlayer(
         : resolveSpriteColumn(player.vel.x, player.vel.y, elapsedTime, phaseOffset);
     drawAtlasCell(ctx, atlas, row, col, x, y + 5, spriteHeight, walkBob);
   } else {
-    ctx.fillStyle = player.role === 'gk' ? lightColor : baseColor;
-    ctx.strokeStyle = strokeColor;
+    ctx.fillStyle = player.role === 'gk' ? palette.lightColor : palette.baseColor;
+    ctx.strokeStyle = palette.strokeColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(x, y, visualRadius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = labelColor;
+    ctx.fillStyle = palette.labelColor;
     ctx.font = 'bold 10px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -441,30 +533,11 @@ function drawPlayer(
   }
 
   if (showIndicator || player.stamina < 99) {
-    const stamW = 28;
-    const stamH = 4;
-    const stamX = x - stamW * 0.5;
-    const stamY = y + visualRadius + 7;
-    const ratio = Math.max(0, Math.min(1, player.stamina / 100));
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.fillRect(stamX, stamY, stamW, stamH);
-
-    ctx.fillStyle = ratio > 0.45 ? '#38bdf8' : ratio > 0.2 ? '#facc15' : '#ef4444';
-    ctx.fillRect(stamX, stamY, stamW * ratio, stamH);
+    drawStaminaBar(ctx, x, y + visualRadius + 7, player.stamina);
   }
 
   if (player.charge > 0.02) {
-    const barW = 32;
-    const barH = 5;
-    const barX = x - barW * 0.5;
-    const barY = y - spriteHeight * 0.58 - 10;
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.fillRect(barX, barY, barW, barH);
-
-    ctx.fillStyle = player.charge > 0.75 ? '#ef4444' : '#facc15';
-    ctx.fillRect(barX, barY, barW * Math.min(1, player.charge), barH);
+    drawChargeBar(ctx, x, y - spriteHeight * 0.58 - 10, player.charge);
   }
 
   ctx.restore();

@@ -1,1 +1,20 @@
 // app global css in SCSS form
+html,
+body,
+#q-app {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  background-color: #030712;
+  box-sizing: border-box;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}

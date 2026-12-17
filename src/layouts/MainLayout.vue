@@ -1,9 +1,9 @@
 <template>
   <q-layout view="lHh Lpr lFf">
     <q-header elevated class="bg-primary text-white">
-      <q-toolbar>
-        <q-toolbar-title>Soccer Evolution Game</q-toolbar-title>
-        <div>Dev. Luis Manuel Gimón</div>
+      <q-toolbar class="soccer-toolbar">
+        <q-toolbar-title class="soccer-toolbar-title"> Soccer Evolution Game </q-toolbar-title>
+        <div class="soccer-dev-credit">Dev. Luis Manuel Gimón</div>
       </q-toolbar>
     </q-header>
 
@@ -18,8 +18,20 @@
 </script>
 
 <style scoped>
+.soccer-toolbar {
+  gap: 12px;
+}
+
+.soccer-toolbar-title {
+  font-size: clamp(1rem, 2.2vw, 1.25rem);
+}
+
+.soccer-dev-credit {
+  font-size: clamp(0.75rem, 1.5vw, 0.9rem);
+  white-space: nowrap;
+}
+
 .soccer-page-container {
   overflow-x: auto;
-  min-height: calc(100vh - 50px);
 }
 </style>

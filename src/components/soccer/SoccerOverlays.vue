@@ -426,9 +426,9 @@ function handlePlayClick(): void {
   inset: 0;
   z-index: 9999;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 8px;
   overflow: auto;
   background: rgba(2, 6, 23, 0.72);
   backdrop-filter: blur(3px);
@@ -438,8 +438,8 @@ function handlePlayClick(): void {
 .menu-card {
   position: relative;
   margin: auto;
-  padding: 18px;
-  border-radius: 16px;
+  padding: 14px;
+  border-radius: 14px;
   border: 1px solid rgba(148, 163, 184, 0.25);
   background: rgba(15, 23, 42, 0.97);
   color: #f8fafc;
@@ -448,12 +448,16 @@ function handlePlayClick(): void {
 }
 
 .menu-card--start {
-  width: min(490px, 100%);
-  padding: 16px 18px;
+  width: min(520px, 100%);
+  max-height: 100%;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
 }
 
 .menu-card--modal {
   width: min(410px, 100%);
+  max-height: 100%;
   text-align: center;
 }
 
@@ -472,27 +476,27 @@ function handlePlayClick(): void {
 
 .menu-badge {
   display: inline-block;
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   background: rgba(56, 189, 248, 0.16);
   color: #7dd3fc;
   border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
 .menu-title {
-  margin: 10px 0 6px;
-  font-size: 25px;
+  margin: 8px 0 4px;
+  font-size: 22px;
   font-weight: 900;
   color: #f8fafc;
 }
 
 .menu-title--start {
-  margin: 6px 0 2px;
-  font-size: 20px;
-  line-height: 1.15;
+  margin: 4px 0 2px;
+  font-size: 18px;
+  line-height: 1.1;
 }
 
 .menu-title.is-victory-title {
@@ -501,37 +505,37 @@ function handlePlayClick(): void {
 }
 
 .menu-subtitle {
-  margin: 0 0 14px;
-  font-size: 13px;
+  margin: 0 0 10px;
+  font-size: 12px;
   color: #cbd5e1;
 }
 
 .menu-subtitle--start {
-  margin: 0 0 10px;
-  font-size: 11px;
-  line-height: 1.25;
+  margin: 0 0 7px;
+  font-size: 10.5px;
+  line-height: 1.2;
 }
 
 .menu-block {
   display: block;
   width: 100%;
-  margin-bottom: 10px;
+  margin-bottom: 7px;
 }
 
 .menu-label {
   display: block;
-  margin-bottom: 5px;
-  font-size: 10px;
+  margin-bottom: 3px;
+  font-size: 9.5px;
   font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: 0.05em;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
   color: #94a3b8;
 }
 
 .menu-row-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
   width: 100%;
 }
 
@@ -540,16 +544,16 @@ function handlePlayClick(): void {
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: 36px;
-  padding: 7px 10px;
-  border-radius: 8px;
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 7px;
   border: 1px solid rgba(148, 163, 184, 0.32);
   background: rgba(30, 41, 59, 0.92);
   color: #f1f5f9;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.1;
   white-space: nowrap;
   visibility: visible;
   opacity: 1;
@@ -578,37 +582,37 @@ function handlePlayClick(): void {
 }
 
 .menu-tournament-preview {
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
+  margin-bottom: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
   background: rgba(250, 204, 21, 0.08);
   border: 1px solid rgba(250, 204, 21, 0.28);
 }
 
 .menu-tournament-title {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: #fde047;
-  margin-bottom: 3px;
+  margin-bottom: 2px;
 }
 
 .menu-tournament-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-size: 10.5px;
+  gap: 1px;
+  font-size: 10px;
   color: #e2e8f0;
 }
 
 .menu-tournament-results {
-  margin: 8px 0 12px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  margin: 6px 0 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
   background: rgba(30, 41, 59, 0.65);
   border: 1px solid rgba(148, 163, 184, 0.2);
   text-align: left;
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 .menu-match-row {
@@ -616,7 +620,7 @@ function handlePlayClick(): void {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 3px 0;
+  padding: 2px 0;
   border-bottom: 1px solid rgba(148, 163, 184, 0.12);
 }
 
@@ -627,7 +631,7 @@ function handlePlayClick(): void {
 .menu-match-stage {
   font-weight: 800;
   color: #7dd3fc;
-  font-size: 10px;
+  font-size: 9.5px;
 }
 
 .menu-match-teams {
@@ -637,24 +641,24 @@ function handlePlayClick(): void {
 .menu-info-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 10px 0 12px;
+  gap: 6px;
+  margin: 6px 0 8px;
   width: 100%;
 }
 
 .menu-info-box {
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
   background: rgba(30, 41, 59, 0.58);
   border: 1px solid rgba(148, 163, 184, 0.16);
-  font-size: 11px;
-  line-height: 1.3;
+  font-size: 10px;
+  line-height: 1.2;
   box-sizing: border-box;
 }
 
 .menu-info-box strong {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: 1px;
   color: #f8fafc;
 }
 
@@ -669,6 +673,8 @@ function handlePlayClick(): void {
   align-items: stretch;
   gap: 8px;
   width: 100%;
+  margin-top: auto;
+  flex-shrink: 0;
 }
 
 .menu-action-bar .play-match-inline {
@@ -681,9 +687,9 @@ function handlePlayClick(): void {
 .menu-action-bar .exit-btn-inline {
   flex: 0 0 auto;
   height: auto;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 10px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
   white-space: nowrap;
 }
 
@@ -692,8 +698,8 @@ function handlePlayClick(): void {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin: 12px 0 6px;
-  font-size: 28px;
+  margin: 8px 0 4px;
+  font-size: 24px;
   font-weight: 900;
   color: #fde047;
 }
@@ -703,15 +709,15 @@ function handlePlayClick(): void {
 }
 
 .menu-best-diff {
-  margin-bottom: 16px;
-  font-size: 13px;
+  margin-bottom: 12px;
+  font-size: 12px;
   color: #94a3b8;
 }
 
 .menu-stack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .menu-btn-primary,
@@ -721,12 +727,12 @@ function handlePlayClick(): void {
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: 38px;
-  padding: 9px 16px;
-  border-radius: 10px;
+  min-height: 34px;
+  padding: 7px 14px;
+  border-radius: 8px;
   font-family: inherit;
-  font-size: 14px;
-  line-height: 1.15;
+  font-size: 13px;
+  line-height: 1.1;
   visibility: visible;
   opacity: 1;
   cursor: pointer;
@@ -744,8 +750,8 @@ function handlePlayClick(): void {
 }
 
 .menu-btn-primary--start {
-  min-height: 36px;
-  padding: 8px 14px;
+  min-height: 32px;
+  padding: 6px 12px;
 }
 
 .menu-btn-primary:hover {
@@ -782,6 +788,71 @@ function handlePlayClick(): void {
 .menu-btn-ghost:focus-visible {
   outline: 2px solid #38bdf8;
   outline-offset: 2px;
+}
+
+@media (max-height: 400px) {
+  .menu-backdrop {
+    padding: 4px;
+    align-items: center;
+  }
+
+  .menu-card--start {
+    width: min(600px, 100%);
+    padding: 6px 10px;
+    border-radius: 10px;
+  }
+
+  .menu-badge {
+    padding: 1px 6px;
+    font-size: 8.5px;
+  }
+
+  .menu-title--start {
+    margin: 2px 0 1px;
+    font-size: 14px;
+  }
+
+  .menu-subtitle--start,
+  .menu-info-row {
+    display: none;
+  }
+
+  .menu-block {
+    margin-bottom: 4px;
+  }
+
+  .menu-label {
+    margin-bottom: 2px;
+    font-size: 8.5px;
+  }
+
+  .menu-row-3 {
+    gap: 4px;
+  }
+
+  .menu-option-btn {
+    min-height: 24px;
+    padding: 3px 6px;
+    font-size: 10px;
+    border-radius: 6px;
+  }
+
+  .menu-action-bar {
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  .menu-btn-primary--start {
+    min-height: 28px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+  }
+
+  .menu-action-bar .exit-btn-inline {
+    min-height: 28px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
 }
 
 .menu-trophy-stage {

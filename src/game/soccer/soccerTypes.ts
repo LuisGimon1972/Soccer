@@ -9,6 +9,11 @@ export interface Vec2 {
   y: number;
 }
 
+export interface OpponentVisualMeta {
+  opponentName?: string;
+  opponentKit?: KitVariant;
+}
+
 export interface PlayerState {
   id: string;
   team: TeamId;
@@ -70,7 +75,7 @@ export interface GoalCelebrationState {
   timer: number;
   duration: number;
   shakeIntensity: number;
-  particles: GoalParticle[];
+  particles: readonly GoalParticle[];
 }
 
 export interface TournamentMatchHudItem {
@@ -82,19 +87,17 @@ export interface TournamentMatchHudItem {
   awayScore: number | null;
 }
 
-export interface TournamentHudSnapshot {
+export interface TournamentHudSnapshot extends OpponentVisualMeta {
   active: boolean;
   stageLabel: string;
   goldenGoal: boolean;
   canAdvanceNextMatch: boolean;
   eliminated: boolean;
   championName: string | null;
-  opponentName?: string;
-  opponentKit?: KitVariant;
-  matches: TournamentMatchHudItem[];
+  matches: readonly TournamentMatchHudItem[];
 }
 
-export interface SoccerHudSnapshot {
+export interface SoccerHudSnapshot extends OpponentVisualMeta {
   running: boolean;
   paused: boolean;
   finished: boolean;
@@ -110,7 +113,5 @@ export interface SoccerHudSnapshot {
   isMuted: boolean;
   mobileSupported: boolean;
   goldenGoal?: boolean;
-  opponentName?: string;
-  opponentKit?: KitVariant;
   tournament?: TournamentHudSnapshot | null;
 }

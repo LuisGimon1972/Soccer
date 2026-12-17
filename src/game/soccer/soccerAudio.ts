@@ -1,7 +1,18 @@
 export type SoccerSoundEffect = 'whistle' | 'kick' | 'pass' | 'goal' | 'fulltime' | 'victory';
 
-const MUTE_STORAGE_KEY = 'soccer_evolution_muted';
-const DEFAULT_MASTER_GAIN = 1.65;
+const AUDIO_CONFIG = {
+  muteStorageKey: 'soccer_evolution_muted',
+  defaultMasterGain: 1.65,
+  minMasterVolume: 0.1,
+  maxMasterVolume: 3.0,
+  mutedGainFloor: 0.0001,
+  noiseBufferSeconds: 1.5,
+  compressorThresholdDb: -14,
+  compressorKneeDb: 18,
+  compressorRatio: 6,
+  compressorAttackSec: 0.004,
+  compressorReleaseSec: 0.14,
+} as const;
 
 export class SoccerAudioController {
   private ctx: AudioContext | null = null;
@@ -9,7 +20,16 @@ export class SoccerAudioController {
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted: boolean = this.loadMutedPreference();
-  private masterVolume: number = DEFAULT_MASTER_GAIN;
+  private masterVolume: number = AUDIO_CONFIG.defaultMasterGain;
+
+  private getTargetGain(): number {
+    return this.muted ? AUDIO_CONFIG.mutedGainFloor : this.masterVolume;
+  }
+
+  private applyMasterGain(smoothingTime = 0.015): void {
+    if (!this.ctx || !this.masterGain) return;
+    this.masterGain.gain.setTargetAtTime(this.getTargetGain(), this.ctx.currentTime, smoothingTime);
+  }
 
   public async unlock(): Promise<void> {
     if (typeof window === 'undefined') return;
@@ -32,34 +52,29 @@ export class SoccerAudioController {
       }
     }
 
-    if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(
-        this.muted ? 0.0001 : this.masterVolume,
-        this.ctx.currentTime,
-        0.01,
-      );
-    }
+    this.applyMasterGain(0.01);
   }
 
   private setupAudioBus(): void {
     if (!this.ctx) return;
 
+    const now = this.ctx.currentTime;
     const compressor = this.ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
-    compressor.knee.setValueAtTime(18, this.ctx.currentTime);
-    compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
-    compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
-    compressor.release.setValueAtTime(0.14, this.ctx.currentTime);
+    compressor.threshold.setValueAtTime(AUDIO_CONFIG.compressorThresholdDb, now);
+    compressor.knee.setValueAtTime(AUDIO_CONFIG.compressorKneeDb, now);
+    compressor.ratio.setValueAtTime(AUDIO_CONFIG.compressorRatio, now);
+    compressor.attack.setValueAtTime(AUDIO_CONFIG.compressorAttackSec, now);
+    compressor.release.setValueAtTime(AUDIO_CONFIG.compressorReleaseSec, now);
 
     const masterGain = this.ctx.createGain();
-    masterGain.gain.setValueAtTime(this.muted ? 0.0001 : this.masterVolume, this.ctx.currentTime);
+    masterGain.gain.setValueAtTime(this.getTargetGain(), now);
 
     masterGain.connect(compressor);
     compressor.connect(this.ctx.destination);
 
     this.compressor = compressor;
     this.masterGain = masterGain;
-    this.noiseBuffer = this.createNoiseBuffer(1.5);
+    this.noiseBuffer = this.createNoiseBuffer(AUDIO_CONFIG.noiseBufferSeconds);
   }
 
   private createNoiseBuffer(seconds: number): AudioBuffer | null {
@@ -85,17 +100,12 @@ export class SoccerAudioController {
   }
 
   public setMasterVolume(volume: number): void {
+    const safeVolume = Number.isFinite(volume) ? volume : AUDIO_CONFIG.defaultMasterGain;
     this.masterVolume = Math.max(
-      0.1,
-      Math.min(3.0, Number.isFinite(volume) ? volume : DEFAULT_MASTER_GAIN),
+      AUDIO_CONFIG.minMasterVolume,
+      Math.min(AUDIO_CONFIG.maxMasterVolume, safeVolume),
     );
-    if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(
-        this.muted ? 0.0001 : this.masterVolume,
-        this.ctx.currentTime,
-        0.015,
-      );
-    }
+    this.applyMasterGain(0.015);
   }
 
   public getMasterVolume(): number {
@@ -109,13 +119,7 @@ export class SoccerAudioController {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     this.saveMutedPreference(muted);
-    if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(
-        this.muted ? 0.0001 : this.masterVolume,
-        this.ctx.currentTime,
-        0.015,
-      );
-    }
+    this.applyMasterGain(0.015);
   }
 
   public toggleMute(): boolean {
@@ -138,56 +142,74 @@ export class SoccerAudioController {
     this.scheduleEffect(effect);
   }
 
+  private playWhistleSequence(now: number): void {
+    this.whistleBurst(now, 0.14, 2680, 2820, 0.19);
+    this.whistleBurst(now + 0.17, 0.25, 2860, 3020, 0.22);
+  }
+
+  private playPassEffect(now: number): void {
+    this.tone(260, 350, now, 0.065, 'triangle', 0.22);
+    this.tone(520, 620, now + 0.015, 0.045, 'sine', 0.13);
+    this.noiseBurst(now, 0.03, 1800, 'bandpass', 0.12);
+  }
+
+  private playKickEffect(now: number): void {
+    // Grave encorpado + impacto seco da bola
+    this.tone(185, 52, now, 0.11, 'triangle', 0.34);
+    this.tone(110, 38, now + 0.008, 0.13, 'sine', 0.32);
+    this.noiseBurst(now, 0.055, 950, 'bandpass', 0.28);
+  }
+
+  private playGoalEffect(now: number): void {
+    // Fanfarra de gol + vibração de torcida
+    this.noiseBurst(now, 0.85, 1150, 'bandpass', 0.14);
+    this.tone(523.25, 523.25, now, 0.15, 'triangle', 0.24);
+    this.tone(659.25, 659.25, now + 0.12, 0.15, 'triangle', 0.25);
+    this.tone(783.99, 783.99, now + 0.24, 0.18, 'triangle', 0.27);
+    this.tone(1046.5, 1095, now + 0.38, 0.48, 'sawtooth', 0.17);
+    this.tone(523.25, 523.25, now + 0.38, 0.48, 'triangle', 0.18);
+  }
+
+  private playFulltimeEffect(now: number): void {
+    this.whistleBurst(now, 0.15, 2480, 2380, 0.2);
+    this.whistleBurst(now + 0.18, 0.15, 2280, 2180, 0.2);
+    this.whistleBurst(now + 0.36, 0.42, 2060, 1820, 0.22);
+  }
+
+  private playVictoryEffect(now: number): void {
+    this.noiseBurst(now + 0.12, 0.95, 1300, 'bandpass', 0.16);
+    this.whistleBurst(now, 0.12, 2780, 2980, 0.18);
+    this.tone(523.25, 523.25, now + 0.14, 0.14, 'triangle', 0.24);
+    this.tone(659.25, 659.25, now + 0.27, 0.14, 'triangle', 0.25);
+    this.tone(783.99, 783.99, now + 0.4, 0.17, 'triangle', 0.27);
+    this.tone(1046.5, 1046.5, now + 0.55, 0.46, 'triangle', 0.3);
+    this.tone(1046.5, 1080, now + 0.55, 0.46, 'sawtooth', 0.14);
+  }
+
   private scheduleEffect(effect: SoccerSoundEffect): void {
     if (!this.ctx) return;
 
     const now = this.ctx.currentTime;
 
     switch (effect) {
-      case 'whistle': {
-        this.whistleBurst(now, 0.14, 2680, 2820, 0.19);
-        this.whistleBurst(now + 0.17, 0.25, 2860, 3020, 0.22);
+      case 'whistle':
+        this.playWhistleSequence(now);
         break;
-      }
-      case 'pass': {
-        this.tone(260, 350, now, 0.065, 'triangle', 0.22);
-        this.tone(520, 620, now + 0.015, 0.045, 'sine', 0.13);
-        this.noiseBurst(now, 0.03, 1800, 'bandpass', 0.12);
+      case 'pass':
+        this.playPassEffect(now);
         break;
-      }
-      case 'kick': {
-        // Grave encorpado + impacto seco da bola
-        this.tone(185, 52, now, 0.11, 'triangle', 0.34);
-        this.tone(110, 38, now + 0.008, 0.13, 'sine', 0.32);
-        this.noiseBurst(now, 0.055, 950, 'bandpass', 0.28);
+      case 'kick':
+        this.playKickEffect(now);
         break;
-      }
-      case 'goal': {
-        // Fanfarra de gol + vibração de torcida
-        this.noiseBurst(now, 0.85, 1150, 'bandpass', 0.14);
-        this.tone(523.25, 523.25, now, 0.15, 'triangle', 0.24);
-        this.tone(659.25, 659.25, now + 0.12, 0.15, 'triangle', 0.25);
-        this.tone(783.99, 783.99, now + 0.24, 0.18, 'triangle', 0.27);
-        this.tone(1046.5, 1095, now + 0.38, 0.48, 'sawtooth', 0.17);
-        this.tone(523.25, 523.25, now + 0.38, 0.48, 'triangle', 0.18);
+      case 'goal':
+        this.playGoalEffect(now);
         break;
-      }
-      case 'fulltime': {
-        this.whistleBurst(now, 0.15, 2480, 2380, 0.2);
-        this.whistleBurst(now + 0.18, 0.15, 2280, 2180, 0.2);
-        this.whistleBurst(now + 0.36, 0.42, 2060, 1820, 0.22);
+      case 'fulltime':
+        this.playFulltimeEffect(now);
         break;
-      }
-      case 'victory': {
-        this.noiseBurst(now + 0.12, 0.95, 1300, 'bandpass', 0.16);
-        this.whistleBurst(now, 0.12, 2780, 2980, 0.18);
-        this.tone(523.25, 523.25, now + 0.14, 0.14, 'triangle', 0.24);
-        this.tone(659.25, 659.25, now + 0.27, 0.14, 'triangle', 0.25);
-        this.tone(783.99, 783.99, now + 0.4, 0.17, 'triangle', 0.27);
-        this.tone(1046.5, 1046.5, now + 0.55, 0.46, 'triangle', 0.3);
-        this.tone(1046.5, 1080, now + 0.55, 0.46, 'sawtooth', 0.14);
+      case 'victory':
+        this.playVictoryEffect(now);
         break;
-      }
     }
   }
 
@@ -231,9 +253,9 @@ export class SoccerAudioController {
     lfo.connect(lfoGain);
     lfoGain.connect(osc.frequency);
 
-    mainGain.gain.setValueAtTime(0.0001, startTime);
+    mainGain.gain.setValueAtTime(AUDIO_CONFIG.mutedGainFloor, startTime);
     mainGain.gain.exponentialRampToValueAtTime(gainPeak, startTime + 0.014);
-    mainGain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+    mainGain.gain.exponentialRampToValueAtTime(AUDIO_CONFIG.mutedGainFloor, startTime + duration);
 
     osc.connect(mainGain);
     mainGain.connect(out);
@@ -271,9 +293,9 @@ export class SoccerAudioController {
     filter.Q.setValueAtTime(filterType === 'bandpass' ? 2.2 : 1.0, startTime);
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.setValueAtTime(AUDIO_CONFIG.mutedGainFloor, startTime);
     gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainPeak), startTime + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+    gain.gain.exponentialRampToValueAtTime(AUDIO_CONFIG.mutedGainFloor, startTime + duration);
 
     source.connect(filter);
     filter.connect(gain);
@@ -302,9 +324,9 @@ export class SoccerAudioController {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), startTime + duration);
     }
 
-    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.setValueAtTime(AUDIO_CONFIG.mutedGainFloor, startTime);
     gain.gain.exponentialRampToValueAtTime(gainPeak, startTime + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+    gain.gain.exponentialRampToValueAtTime(AUDIO_CONFIG.mutedGainFloor, startTime + duration);
 
     osc.connect(gain);
     gain.connect(out);
@@ -316,7 +338,7 @@ export class SoccerAudioController {
   private loadMutedPreference(): boolean {
     if (typeof window === 'undefined') return false;
     try {
-      return window.localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+      return window.localStorage.getItem(AUDIO_CONFIG.muteStorageKey) === '1';
     } catch {
       return false;
     }
@@ -325,7 +347,7 @@ export class SoccerAudioController {
   private saveMutedPreference(muted: boolean): void {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(MUTE_STORAGE_KEY, muted ? '1' : '0');
+      window.localStorage.setItem(AUDIO_CONFIG.muteStorageKey, muted ? '1' : '0');
     } catch {}
   }
 }

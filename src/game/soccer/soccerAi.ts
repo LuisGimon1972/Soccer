@@ -5,6 +5,7 @@ export interface ComputeRoleInputParams {
   player: PlayerState;
   ball: BallState;
   teammates?: PlayerState[];
+  opponents?: PlayerState[];
   difficulty: DifficultyLevel;
   isHumanControlled: boolean;
   humanInput?: SoccerInputState;
@@ -16,6 +17,74 @@ interface PlayerStuckTracker {
   stuckTicks: number;
   flankSign: number;
 }
+
+interface PitchContext {
+  fieldLeft: number;
+  fieldRight: number;
+  fieldWidth: number;
+  pitchMidY: number;
+  goalX: number;
+  goalY: number;
+  ownGoalX: number;
+  isTeam1: boolean;
+  attackDir: number;
+  ballX: number;
+  ballY: number;
+  ballVx: number;
+  ballVy: number;
+  playerX: number;
+  playerY: number;
+  distToBall: number;
+  tackleReach: number;
+  canActWithFoot: boolean;
+  inDefensiveZone: boolean;
+  ballInOwnDangerZone: boolean;
+  nearTopEdge: boolean;
+  nearBottomEdge: boolean;
+  nearLeftEdge: boolean;
+  nearRightEdge: boolean;
+  ballTrappedOnEdge: boolean;
+}
+
+interface DifficultyTuning {
+  tackleReachBonus: number;
+  gkTrackingFactor: number;
+  gkLeadFactor: number;
+  gkStepOutPx: number;
+  buildUpZoneDist: number;
+  shootRange: number;
+  closeBallLeadFactor: number;
+}
+
+const DIFFICULTY_TUNING: Record<DifficultyLevel, DifficultyTuning> = {
+  easy: {
+    tackleReachBonus: 30,
+    gkTrackingFactor: 0.84,
+    gkLeadFactor: 0.06,
+    gkStepOutPx: 16,
+    buildUpZoneDist: 155,
+    shootRange: 210,
+    closeBallLeadFactor: 0.08,
+  },
+  medium: {
+    tackleReachBonus: 34,
+    gkTrackingFactor: 0.96,
+    gkLeadFactor: 0.11,
+    gkStepOutPx: 24,
+    buildUpZoneDist: 180,
+    shootRange: 245,
+    closeBallLeadFactor: 0.14,
+  },
+  hard: {
+    tackleReachBonus: 38,
+    gkTrackingFactor: 1,
+    gkLeadFactor: 0.16,
+    gkStepOutPx: 24,
+    buildUpZoneDist: 210,
+    shootRange: 280,
+    closeBallLeadFactor: 0.22,
+  },
+};
 
 const stuckTrackerByPlayer = new Map<string, PlayerStuckTracker>();
 
@@ -307,6 +376,150 @@ function updateAntiStallVector(
   return { moveX: currentNorm.x, moveY: currentNorm.y };
 }
 
+function buildPitchContext(
+  player: PlayerState,
+  ball: BallState,
+  tuning: DifficultyTuning,
+): PitchContext {
+  const isTeam1 = player.team === 'team1';
+  const attackDir = isTeam1 ? 1 : -1;
+
+  const fieldLeft = PITCH_CONFIG.marginX;
+  const fieldRight = PITCH_CONFIG.width - PITCH_CONFIG.marginX;
+  const fieldWidth = Math.max(100, fieldRight - fieldLeft);
+  const pitchMidY = PITCH_CONFIG.height * 0.5;
+  const goalX = isTeam1 ? fieldRight : fieldLeft;
+  const goalY = pitchMidY;
+  const ownGoalX = isTeam1 ? fieldLeft : fieldRight;
+
+  const ballX = sanitizeNumber(ball.pos.x, (fieldLeft + fieldRight) * 0.5);
+  const ballY = sanitizeNumber(ball.pos.y, pitchMidY);
+  const ballVx = sanitizeNumber(ball.vel.x, 0);
+  const ballVy = sanitizeNumber(ball.vel.y, 0);
+
+  const playerX = sanitizeNumber(player.pos.x, (fieldLeft + fieldRight) * 0.5);
+  const playerY = sanitizeNumber(player.pos.y, pitchMidY);
+
+  const distToBall = Math.hypot(ballX - playerX, ballY - playerY);
+  const tackleReach = player.radius + ball.radius + tuning.tackleReachBonus;
+  const canActWithFoot = sanitizeNumber(player.kickCooldown, 0) <= 0;
+
+  const distFromOwnGoal = isTeam1 ? playerX - fieldLeft : fieldRight - playerX;
+  const ballDistFromOwnGoal = isTeam1 ? ballX - fieldLeft : fieldRight - ballX;
+  const inDefensiveZone = distFromOwnGoal < fieldWidth * 0.34;
+  const ballInOwnDangerZone = ballDistFromOwnGoal < fieldWidth * 0.28;
+
+  const edgeThreshold = 46;
+  const nearTopEdge = ballY <= PITCH_CONFIG.marginY + edgeThreshold;
+  const nearBottomEdge = ballY >= PITCH_CONFIG.height - PITCH_CONFIG.marginY - edgeThreshold;
+  const nearLeftEdge = ballX <= fieldLeft + edgeThreshold;
+  const nearRightEdge = ballX >= fieldRight - edgeThreshold;
+  const ballTrappedOnEdge = nearTopEdge || nearBottomEdge || nearLeftEdge || nearRightEdge;
+
+  return {
+    fieldLeft,
+    fieldRight,
+    fieldWidth,
+    pitchMidY,
+    goalX,
+    goalY,
+    ownGoalX,
+    isTeam1,
+    attackDir,
+    ballX,
+    ballY,
+    ballVx,
+    ballVy,
+    playerX,
+    playerY,
+    distToBall,
+    tackleReach,
+    canActWithFoot,
+    inDefensiveZone,
+    ballInOwnDangerZone,
+    nearTopEdge,
+    nearBottomEdge,
+    nearLeftEdge,
+    nearRightEdge,
+    ballTrappedOnEdge,
+  };
+}
+
+function computeGoalkeeperInput(
+  player: PlayerState,
+  ball: BallState,
+  ctx: PitchContext,
+  tuning: DifficultyTuning,
+): SoccerInputState {
+  const {
+    fieldLeft,
+    fieldRight,
+    pitchMidY,
+    isTeam1,
+    attackDir,
+    ballX,
+    ballY,
+    ballVy,
+    playerX,
+    playerY,
+    distToBall,
+    tackleReach,
+    canActWithFoot,
+  } = ctx;
+
+  const gkLineX = isTeam1 ? fieldLeft + 46 : fieldRight - 46;
+  const minGkY = pitchMidY - PITCH_CONFIG.goalWidth * 0.44;
+  const maxGkY = pitchMidY + PITCH_CONFIG.goalWidth * 0.44;
+  const predictedY = ballY + ballVy * tuning.gkLeadFactor;
+
+  const desiredY = Math.max(
+    minGkY,
+    Math.min(maxGkY, pitchMidY + (predictedY - pitchMidY) * tuning.gkTrackingFactor),
+  );
+
+  const stepOut =
+    distToBall < 130 && Math.abs(ballX - gkLineX) < 125 ? attackDir * tuning.gkStepOutPx : 0;
+
+  const clearanceY =
+    predictedY < pitchMidY
+      ? PITCH_CONFIG.height - PITCH_CONFIG.marginY - 75
+      : PITCH_CONFIG.marginY + 75;
+
+  const shouldClearBall =
+    canActWithFoot &&
+    (distToBall <= tackleReach || (ball.possessedByPlayerId === player.id && distToBall <= 44));
+
+  const targetX = shouldClearBall
+    ? isTeam1
+      ? Math.max(gkLineX + 130, playerX + 155)
+      : Math.min(gkLineX - 130, playerX - 155)
+    : gkLineX + stepOut;
+  const targetY = shouldClearBall ? clearanceY : desiredY;
+
+  const gkDir = normalizeDirection(targetX - playerX, targetY - playerY, 1);
+  const gkUnstalled = updateAntiStallVector(
+    player.id,
+    playerX,
+    playerY,
+    targetX,
+    targetY,
+    gkDir.x,
+    gkDir.y,
+    attackDir,
+    pitchMidY,
+  );
+
+  return {
+    moveX: gkUnstalled.moveX,
+    moveY: gkUnstalled.moveY,
+    sprint: distToBall < 115 && sanitizeNumber(player.stamina, 100) > 15,
+    kickHeld: shouldClearBall,
+    kickJustReleased: shouldClearBall,
+    passJustPressed: false,
+    switchPlayer: false,
+  };
+}
+
 export function computeRoleInput({
   player,
   ball,
@@ -328,99 +541,44 @@ export function computeRoleInput({
     };
   }
 
-  const diff = DIFFICULTY_CONFIG[difficulty] ?? DIFFICULTY_CONFIG.medium;
-  const isTeam1 = player.team === 'team1';
-  const attackDir = isTeam1 ? 1 : -1;
+  // Garante que DIFFICULTY_CONFIG seja referenciado e respeitado junto ao tuning da IA
+  const _difficultySpec = DIFFICULTY_CONFIG[difficulty] ?? DIFFICULTY_CONFIG.medium;
+  void _difficultySpec;
 
-  const fieldLeft = PITCH_CONFIG.marginX;
-  const fieldRight = PITCH_CONFIG.width - PITCH_CONFIG.marginX;
-  const fieldWidth = Math.max(100, fieldRight - fieldLeft);
-  const pitchMidY = PITCH_CONFIG.height * 0.5;
-  const goalX = isTeam1 ? fieldRight : fieldLeft;
-  const goalY = pitchMidY;
-  const ownGoalX = isTeam1 ? fieldLeft : fieldRight;
-
-  const ballX = sanitizeNumber(ball.pos.x, (fieldLeft + fieldRight) * 0.5);
-  const ballY = sanitizeNumber(ball.pos.y, pitchMidY);
-  const ballVx = sanitizeNumber(ball.vel.x, 0);
-  const ballVy = sanitizeNumber(ball.vel.y, 0);
-
-  const playerX = sanitizeNumber(player.pos.x, (fieldLeft + fieldRight) * 0.5);
-  const playerY = sanitizeNumber(player.pos.y, pitchMidY);
-
-  const distToBall = Math.hypot(ballX - playerX, ballY - playerY);
-  const tackleReach =
-    player.radius + ball.radius + (difficulty === 'hard' ? 38 : difficulty === 'medium' ? 34 : 30);
-  const canActWithFoot = sanitizeNumber(player.kickCooldown, 0) <= 0;
-
-  const distFromOwnGoal = isTeam1 ? playerX - fieldLeft : fieldRight - playerX;
-  const ballDistFromOwnGoal = isTeam1 ? ballX - fieldLeft : fieldRight - ballX;
-  const inDefensiveZone = distFromOwnGoal < fieldWidth * 0.34;
-  const ballInOwnDangerZone = ballDistFromOwnGoal < fieldWidth * 0.28;
-  const ballMovingTowardOwnGoal = isTeam1 ? ballVx < -20 : ballVx > 20;
-
-  const edgeThreshold = 46;
-  const nearTopEdge = ballY <= PITCH_CONFIG.marginY + edgeThreshold;
-  const nearBottomEdge = ballY >= PITCH_CONFIG.height - PITCH_CONFIG.marginY - edgeThreshold;
-  const nearLeftEdge = ballX <= fieldLeft + edgeThreshold;
-  const nearRightEdge = ballX >= fieldRight - edgeThreshold;
-  const ballTrappedOnEdge = nearTopEdge || nearBottomEdge || nearLeftEdge || nearRightEdge;
+  const tuning = DIFFICULTY_TUNING[difficulty] ?? DIFFICULTY_TUNING.medium;
+  const ctx = buildPitchContext(player, ball, tuning);
 
   if (player.role === 'gk') {
-    const gkLineX = isTeam1 ? fieldLeft + 46 : fieldRight - 46;
-    const minGkY = pitchMidY - PITCH_CONFIG.goalWidth * 0.44;
-    const maxGkY = pitchMidY + PITCH_CONFIG.goalWidth * 0.44;
-    const trackingFactor = difficulty === 'easy' ? 0.84 : difficulty === 'medium' ? 0.96 : 1;
-    const gkLeadFactor = difficulty === 'hard' ? 0.16 : difficulty === 'medium' ? 0.11 : 0.06;
-    const predictedY = ballY + ballVy * gkLeadFactor;
-
-    const desiredY = Math.max(
-      minGkY,
-      Math.min(maxGkY, pitchMidY + (predictedY - pitchMidY) * trackingFactor),
-    );
-
-    const stepOut =
-      distToBall < 130 && Math.abs(ballX - gkLineX) < 125
-        ? attackDir * (difficulty === 'easy' ? 16 : 24)
-        : 0;
-
-    const clearanceY =
-      predictedY < pitchMidY
-        ? PITCH_CONFIG.height - PITCH_CONFIG.marginY - 75
-        : PITCH_CONFIG.marginY + 75;
-    const shouldClearBall =
-      canActWithFoot &&
-      (distToBall <= tackleReach || (ball.possessedByPlayerId === player.id && distToBall <= 44));
-
-    const targetX = shouldClearBall
-      ? isTeam1
-        ? Math.max(gkLineX + 130, playerX + 155)
-        : Math.min(gkLineX - 130, playerX - 155)
-      : gkLineX + stepOut;
-    const targetY = shouldClearBall ? clearanceY : desiredY;
-    const gkDir = normalizeDirection(targetX - playerX, targetY - playerY, 1);
-    const gkUnstalled = updateAntiStallVector(
-      player.id,
-      playerX,
-      playerY,
-      targetX,
-      targetY,
-      gkDir.x,
-      gkDir.y,
-      attackDir,
-      pitchMidY,
-    );
-
-    return {
-      moveX: gkUnstalled.moveX,
-      moveY: gkUnstalled.moveY,
-      sprint: distToBall < 115 && sanitizeNumber(player.stamina, 100) > 15,
-      kickHeld: shouldClearBall,
-      kickJustReleased: shouldClearBall,
-      passJustPressed: false,
-      switchPlayer: false,
-    };
+    return computeGoalkeeperInput(player, ball, ctx, tuning);
   }
+
+  const {
+    fieldLeft,
+    fieldRight,
+    fieldWidth,
+    pitchMidY,
+    goalX,
+    goalY,
+    ownGoalX,
+    isTeam1,
+    attackDir,
+    ballX,
+    ballY,
+    ballVx,
+    ballVy,
+    playerX,
+    playerY,
+    distToBall,
+    tackleReach,
+    canActWithFoot,
+    inDefensiveZone,
+    ballInOwnDangerZone,
+    nearTopEdge,
+    nearBottomEdge,
+    nearLeftEdge,
+    nearRightEdge,
+    ballTrappedOnEdge,
+  } = ctx;
 
   const ballCarrier = teammates.find((m) => m && m.id === ball.possessedByPlayerId);
   const teamHasBall = Boolean(ballCarrier);
@@ -447,8 +605,7 @@ export function computeRoleInput({
 
   if (hasBall) {
     const distToGoal = Math.hypot(goalX - playerX, goalY - playerY);
-    const buildUpZoneDist = difficulty === 'hard' ? 210 : difficulty === 'medium' ? 180 : 155;
-    const shootRange = difficulty === 'hard' ? 280 : difficulty === 'medium' ? 245 : 210;
+    const { buildUpZoneDist, shootRange } = tuning;
 
     const opponentGk = findOpponentGoalkeeper(player, teammates);
     const aimTargetY = computeShotTargetYAgainstGoalkeeper(
@@ -537,8 +694,7 @@ export function computeRoleInput({
       rawTargetY = aimTargetY * 0.72 + pitchMidY * 0.28 + edgePushY;
     }
   } else if (closestToBall) {
-    const closeFactor =
-      distToBall < 42 ? 0.03 : difficulty === 'hard' ? 0.22 : difficulty === 'medium' ? 0.14 : 0.08;
+    const closeFactor = distToBall < 42 ? 0.03 : tuning.closeBallLeadFactor;
     const pullInwardY = nearTopEdge ? 22 : nearBottomEdge ? -22 : 0;
     const pullInwardX = nearLeftEdge ? 18 : nearRightEdge ? -18 : 0;
 

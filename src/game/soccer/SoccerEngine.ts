@@ -42,6 +42,27 @@ const HUMAN_PLAYER_MAX_SPEED = PITCH_CONFIG.baseMaxSpeed;
 const BEST_GOAL_DIFF_STORAGE_KEY = 'soccer_evolution_best_goal_diff';
 const CALL_SUPPORT_DURATION_SECONDS = 1.1;
 
+interface TeamRoleAssignments {
+  presserId: string | null;
+  runnerId: string | null;
+  shortSupportId: string | null;
+}
+
+function safeNum(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function createEmptyCelebration(): GoalCelebrationState {
+  return {
+    active: false,
+    scoringTeam: null,
+    timer: 0,
+    duration: 2.2,
+    shakeIntensity: 0,
+    particles: [],
+  };
+}
+
 export class SoccerEngine {
   private readonly canvas: HTMLCanvasElement;
   private readonly onHudChange: (snapshot: SoccerHudSnapshot) => void;
@@ -74,14 +95,7 @@ export class SoccerEngine {
   private team1: PlayerState[] = [];
   private team2: PlayerState[] = [];
   private referee: RefereeState = this.createInitialReferee();
-  private celebration: GoalCelebrationState = {
-    active: false,
-    scoringTeam: null,
-    timer: 0,
-    duration: 2.2,
-    shakeIntensity: 0,
-    particles: [],
-  };
+  private celebration: GoalCelebrationState = createEmptyCelebration();
 
   private activeP1Index = 0;
   private activeP2Index = 0;
@@ -98,6 +112,14 @@ export class SoccerEngine {
     this.resetPositionsForKickoff();
     this.emitHud();
     this.renderFrame();
+  }
+
+  private playSound(sound: 'whistle' | 'pass' | 'kick' | 'goal' | 'victory' | 'fulltime'): void {
+    try {
+      this.audio.play(sound);
+    } catch {
+      // Ignora falhas de áudio em ambientes restritos
+    }
   }
 
   private isAiOpponentMode(): boolean {
@@ -284,7 +306,9 @@ export class SoccerEngine {
   }
 
   public startKnockoutTournament(humanTeam: TeamId = 'team2'): void {
-    void this.audio.unlock();
+    try {
+      void this.audio.unlock();
+    } catch {}
     this.mode = 'tournament';
     this.humanEliminatedInTournament = false;
     this.tournament = createFourTeamKnockout(humanTeam);
@@ -309,19 +333,15 @@ export class SoccerEngine {
     this.paused = false;
     this.running = true;
     this.nextKickoffTeam = null;
-    this.timeLeft = this.matchDurationSeconds;
-    this.celebration = {
-      active: false,
-      scoringTeam: null,
-      timer: 0,
-      duration: 2.2,
-      shakeIntensity: 0,
-      particles: [],
-    };
+    this.timeLeft = Math.max(
+      1,
+      safeNum(this.matchDurationSeconds, PITCH_CONFIG.matchDurationSeconds),
+    );
+    this.celebration = createEmptyCelebration();
 
     this.clearInputEdgeFlags();
     this.resetPositionsForKickoff();
-    this.audio.play('whistle');
+    this.playSound('whistle');
     this.emitHud();
     this.startLoop();
   }
@@ -342,25 +362,32 @@ export class SoccerEngine {
   }
 
   public setMatchDuration(seconds: number): void {
-    this.matchDurationSeconds = seconds;
+    const validSeconds = Math.max(10, safeNum(seconds, PITCH_CONFIG.matchDurationSeconds));
+    this.matchDurationSeconds = validSeconds;
     if (!this.running && !this.finished) {
-      this.timeLeft = seconds;
+      this.timeLeft = validSeconds;
       this.emitHud();
     }
   }
 
   public setPlayerInputs(p1: SoccerInputState, p2: SoccerInputState): void {
     this.p1Input = {
-      ...p1,
-      kickJustReleased: this.p1Input.kickJustReleased || p1.kickJustReleased,
-      passJustPressed: this.p1Input.passJustPressed || p1.passJustPressed,
-      switchPlayer: this.p1Input.switchPlayer || p1.switchPlayer,
+      moveX: safeNum(p1.moveX),
+      moveY: safeNum(p1.moveY),
+      sprint: Boolean(p1.sprint),
+      kickHeld: Boolean(p1.kickHeld),
+      kickJustReleased: this.p1Input.kickJustReleased || Boolean(p1.kickJustReleased),
+      passJustPressed: this.p1Input.passJustPressed || Boolean(p1.passJustPressed),
+      switchPlayer: this.p1Input.switchPlayer || Boolean(p1.switchPlayer),
     };
     this.p2Input = {
-      ...p2,
-      kickJustReleased: this.p2Input.kickJustReleased || p2.kickJustReleased,
-      passJustPressed: this.p2Input.passJustPressed || p2.passJustPressed,
-      switchPlayer: this.p2Input.switchPlayer || p2.switchPlayer,
+      moveX: safeNum(p2.moveX),
+      moveY: safeNum(p2.moveY),
+      sprint: Boolean(p2.sprint),
+      kickHeld: Boolean(p2.kickHeld),
+      kickJustReleased: this.p2Input.kickJustReleased || Boolean(p2.kickJustReleased),
+      passJustPressed: this.p2Input.passJustPressed || Boolean(p2.passJustPressed),
+      switchPlayer: this.p2Input.switchPlayer || Boolean(p2.switchPlayer),
     };
   }
 
@@ -405,13 +432,17 @@ export class SoccerEngine {
   }
 
   public toggleMute(): void {
-    this.audio.toggleMute();
+    try {
+      this.audio.toggleMute();
+    } catch {}
     this.emitHud();
   }
 
   public dispose(): void {
     this.stopLoop();
-    this.audio.dispose();
+    try {
+      this.audio.dispose();
+    } catch {}
   }
 
   private startLoop(): void {
@@ -420,7 +451,7 @@ export class SoccerEngine {
     const tick = (now: number) => {
       const rawDt = (now - this.lastTimestamp) / 1000;
       this.lastTimestamp = now;
-      const dt = Math.min(SOCCER_RUNTIME_CONFIG.maxDeltaSeconds, Math.max(0, rawDt));
+      const dt = Math.min(SOCCER_RUNTIME_CONFIG.maxDeltaSeconds, Math.max(0, safeNum(rawDt)));
 
       this.step(dt);
       this.renderFrame();
@@ -453,6 +484,48 @@ export class SoccerEngine {
       );
   }
 
+  private computeTeamRoleAssignments(
+    team: TeamId,
+    carrier: PlayerState | null,
+    p1ControlledId: string | null,
+    p2ControlledId: string | null,
+  ): TeamRoleAssignments {
+    const squad = team === 'team1' ? this.team1 : this.team2;
+    const outfields = squad.filter((p) => p.role !== 'gk');
+    const ranked = this.getOutfieldDistanceRanking(squad);
+
+    const presser = ranked.find((p) => p.id !== p1ControlledId && p.id !== p2ControlledId) ?? null;
+
+    const goalX = team === 'team1' ? PITCH_CONFIG.width : 0;
+    const runner =
+      outfields
+        .filter((p) => p.id !== carrier?.id && p.id !== p1ControlledId && p.id !== p2ControlledId)
+        .sort((a, b) => Math.abs(goalX - a.pos.x) - Math.abs(goalX - b.pos.x))[0] ?? null;
+
+    const anchorX = carrier ? carrier.pos.x : this.ball.pos.x;
+    const anchorY = carrier ? carrier.pos.y : this.ball.pos.y;
+    const shortSupport =
+      outfields
+        .filter(
+          (p) =>
+            p.id !== carrier?.id &&
+            p.id !== runner?.id &&
+            p.id !== p1ControlledId &&
+            p.id !== p2ControlledId,
+        )
+        .sort((a, b) => {
+          const distA = Math.hypot(a.pos.x - anchorX, a.pos.y - anchorY);
+          const distB = Math.hypot(b.pos.x - anchorX, b.pos.y - anchorY);
+          return Math.abs(distA - 125) - Math.abs(distB - 125);
+        })[0] ?? null;
+
+    return {
+      presserId: presser?.id ?? null,
+      runnerId: runner?.id ?? null,
+      shortSupportId: shortSupport?.id ?? null,
+    };
+  }
+
   private findBestCollectivePassTarget(
     passer: PlayerState,
     teammates: PlayerState[],
@@ -478,7 +551,6 @@ export class SoccerEngine {
           ? (mate.pos.x - passer.pos.x) / PITCH_CONFIG.width
           : (passer.pos.x - mate.pos.x) / PITCH_CONFIG.width;
 
-      // Mede o quão livre o companheiro está de marcadores
       let nearestOppToMate = Number.POSITIVE_INFINITY;
       for (const opp of opponents) {
         if (opp.role === 'gk') continue;
@@ -486,7 +558,6 @@ export class SoccerEngine {
         if (d < nearestOppToMate) nearestOppToMate = d;
       }
 
-      // Verifica se há adversário cortando diretamente a linha do passe
       let laneBlockedPenalty = 0;
       const midX = (passer.pos.x + mate.pos.x) * 0.5;
       const midY = (passer.pos.y + mate.pos.y) * 0.5;
@@ -512,65 +583,52 @@ export class SoccerEngine {
     return best;
   }
 
-  private step(dt: number): void {
-    this.elapsedTime += dt;
+  private stepCelebrationPhase(dt: number): boolean {
+    if (!this.celebration.active) return false;
 
-    if (this.finished && this.victory) {
-      return;
-    }
-
-    if (this.celebration.active) {
-      stepGoalCelebration(this.celebration, dt);
-      if (!this.celebration.active) {
-        if (this.goldenGoal && this.player1Score !== this.player2Score) {
-          this.finishMatch();
-          return;
-        }
-        const kickingTeam = this.nextKickoffTeam;
-        this.nextKickoffTeam = null;
-        this.resetPositionsForKickoff();
-        if (kickingTeam) {
-          this.applyKickoffForTeam(kickingTeam);
-        }
-        this.audio.play('whistle');
+    stepGoalCelebration(this.celebration, dt);
+    if (!this.celebration.active) {
+      if (this.goldenGoal && this.player1Score !== this.player2Score) {
+        this.finishMatch();
+        return true;
       }
-      return;
-    }
-
-    if (!this.running || this.paused || this.finished) {
-      return;
-    }
-
-    if (!this.goldenGoal) {
-      this.timeLeft = Math.max(0, this.timeLeft - dt);
-      if (this.timeLeft <= 0) {
-        if (this.tournament?.active && this.player1Score === this.player2Score) {
-          this.goldenGoal = true;
-          this.audio.play('whistle');
-          this.emitHud();
-        } else {
-          this.finishMatch();
-          return;
-        }
+      const kickingTeam = this.nextKickoffTeam;
+      this.nextKickoffTeam = null;
+      this.resetPositionsForKickoff();
+      if (kickingTeam) {
+        this.applyKickoffForTeam(kickingTeam);
       }
+      this.playSound('whistle');
+    }
+    return true;
+  }
+
+  private stepMatchClock(dt: number): boolean {
+    if (this.goldenGoal) return false;
+
+    this.timeLeft = Math.max(0, this.timeLeft - dt);
+    if (this.timeLeft > 0) return false;
+
+    if (this.tournament?.active && this.player1Score === this.player2Score) {
+      this.goldenGoal = true;
+      this.playSound('whistle');
+      this.emitHud();
+      return false;
     }
 
+    this.finishMatch();
+    return true;
+  }
+
+  private updateSupportCallTimers(
+    dt: number,
+    humanTeam: TeamId,
+    humanSquad: PlayerState[],
+    p1ControlledId: string | null,
+    p2ControlledId: string | null,
+  ): void {
     this.p1SupportCallTimer = Math.max(0, this.p1SupportCallTimer - dt);
     this.p2SupportCallTimer = Math.max(0, this.p2SupportCallTimer - dt);
-
-    const humanTeam = this.getHumanTeam();
-    const humanSquad = this.getHumanSquad();
-
-    if (this.p1Input.switchPlayer) {
-      this.cycleControlledPlayer(humanTeam);
-    }
-    if (this.mode === 'pvp' && this.p2Input.switchPlayer) {
-      this.cycleControlledPlayer('team2');
-    }
-
-    const p1ControlledId = humanSquad[this.activeP1Index]?.id ?? null;
-    const p2ControlledId =
-      this.mode === 'pvp' ? (this.team2[this.activeP2Index]?.id ?? null) : null;
 
     if (this.p1Input.passJustPressed && p1ControlledId) {
       const p1Player = humanSquad.find((m) => m.id === p1ControlledId);
@@ -592,59 +650,327 @@ export class SoccerEngine {
       }
     }
 
+    void humanTeam;
+  }
+
+  private computeAiOutfieldAdjustment(
+    player: PlayerState,
+    teammates: PlayerState[],
+    opponents: PlayerState[],
+    carrier: PlayerState | null,
+    roles: TeamRoleAssignments,
+    supportActive: boolean,
+    base: {
+      moveX: number;
+      moveY: number;
+      sprint: boolean;
+      kickHeld: boolean;
+      kickJustReleased: boolean;
+      passJustPressed: boolean;
+    },
+  ) {
+    let { moveX, moveY, sprint, kickHeld, kickJustReleased, passJustPressed } = base;
+    const distToBall = Math.hypot(this.ball.pos.x - player.pos.x, this.ball.pos.y - player.pos.y);
+    const opponentHasBall = Boolean(carrier && carrier.team !== player.team);
+    const isPresser = roles.presserId === player.id;
+    const isRunner = roles.runnerId === player.id;
+    const isShortSupport = roles.shortSupportId === player.id;
+
+    const attackDirX = player.team === 'team1' ? 1 : -1;
+    const targetGoalX =
+      player.team === 'team1' ? PITCH_CONFIG.width - PITCH_CONFIG.marginX : PITCH_CONFIG.marginX;
+    const ownGoalX =
+      player.team === 'team1' ? PITCH_CONFIG.marginX : PITCH_CONFIG.width - PITCH_CONFIG.marginX;
+    const targetGoalY = PITCH_CONFIG.height * 0.5;
+
+    if (supportActive) {
+      if (distToBall > 14) {
+        moveX = (this.ball.pos.x - player.pos.x) / distToBall;
+        moveY = (this.ball.pos.y - player.pos.y) / distToBall;
+        sprint = true;
+      }
+    } else if (this.ball.possessedByPlayerId === player.id) {
+      const toGoalX = targetGoalX - player.pos.x;
+      const toGoalY = targetGoalY - player.pos.y;
+      const goalDist = Math.max(1, Math.hypot(toGoalX, toGoalY));
+
+      let nearestOppDist = Number.POSITIVE_INFINITY;
+      for (const opp of opponents) {
+        if (opp.role === 'gk') continue;
+        const d = Math.hypot(opp.pos.x - player.pos.x, opp.pos.y - player.pos.y);
+        if (d < nearestOppDist) nearestOppDist = d;
+      }
+
+      const bestPass = this.findBestCollectivePassTarget(player, teammates, opponents);
+
+      if (goalDist < 190 && player.kickCooldown <= 0) {
+        moveX = toGoalX / goalDist;
+        moveY = toGoalY / goalDist;
+        sprint = true;
+        kickHeld = true;
+        if (goalDist < 148) {
+          kickJustReleased = true;
+        }
+      } else if (
+        bestPass &&
+        player.kickCooldown <= 0 &&
+        (nearestOppDist < 58 || bestPass.score > 1.05)
+      ) {
+        const pmx = bestPass.mate.pos.x - player.pos.x;
+        const pmy = bestPass.mate.pos.y - player.pos.y;
+        const pmd = Math.hypot(pmx, pmy) || 1;
+        moveX = pmx / pmd;
+        moveY = pmy / pmd;
+        passJustPressed = true;
+      } else {
+        const dodgeY = nearestOppDist < 65 ? (player.pos.y < targetGoalY ? -0.45 : 0.45) : 0;
+        const rawX = toGoalX / goalDist;
+        const rawY = toGoalY / goalDist + dodgeY;
+        const norm = Math.hypot(rawX, rawY) || 1;
+        moveX = rawX / norm;
+        moveY = rawY / norm;
+        sprint = goalDist > 95;
+      }
+    } else if (opponentHasBall) {
+      if (isPresser) {
+        const leadX = this.ball.pos.x + this.ball.vel.x * 0.08 - player.pos.x;
+        const leadY = this.ball.pos.y + this.ball.vel.y * 0.08 - player.pos.y;
+        const bDist = Math.max(1, Math.hypot(leadX, leadY));
+        moveX = leadX / bDist;
+        moveY = leadY / bDist;
+        sprint = true;
+
+        if (distToBall <= player.radius + this.ball.radius + 20 && player.kickCooldown <= 0.14) {
+          kickHeld = true;
+          kickJustReleased = true;
+        }
+      } else {
+        const lineFactor = player.role === 'def' ? 0.62 : 0.42;
+        const markX = Math.max(
+          PITCH_CONFIG.marginX + 55,
+          Math.min(
+            PITCH_CONFIG.width - PITCH_CONFIG.marginX - 55,
+            this.ball.pos.x * lineFactor + ownGoalX * (1 - lineFactor),
+          ),
+        );
+        const spreadY =
+          player.homePos.y < targetGoalY
+            ? Math.max(PITCH_CONFIG.marginY + 36, this.ball.pos.y - 78)
+            : Math.min(PITCH_CONFIG.height - PITCH_CONFIG.marginY - 36, this.ball.pos.y + 78);
+        const dx = markX - player.pos.x;
+        const dy = spreadY - player.pos.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 12) {
+          moveX = dx / d;
+          moveY = dy / d;
+          sprint = d > 95;
+        }
+        if (distToBall <= player.radius + this.ball.radius + 16 && player.kickCooldown <= 0.14) {
+          kickHeld = true;
+          kickJustReleased = true;
+        }
+      }
+    } else if (!carrier) {
+      if (isPresser && distToBall > 6) {
+        const predX = this.ball.pos.x + this.ball.vel.x * 0.12 - player.pos.x;
+        const predY = this.ball.pos.y + this.ball.vel.y * 0.12 - player.pos.y;
+        const d = Math.hypot(predX, predY) || 1;
+        moveX = predX / d;
+        moveY = predY / d;
+        sprint = true;
+      } else {
+        const openX = Math.max(
+          PITCH_CONFIG.marginX + 60,
+          Math.min(
+            PITCH_CONFIG.width - PITCH_CONFIG.marginX - 60,
+            this.ball.pos.x + attackDirX * 95,
+          ),
+        );
+        const openY =
+          player.homePos.y < targetGoalY ? PITCH_CONFIG.height * 0.28 : PITCH_CONFIG.height * 0.72;
+        const dx = openX - player.pos.x;
+        const dy = openY - player.pos.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 14) {
+          moveX = dx / d;
+          moveY = dy / d;
+          sprint = d > 95;
+        }
+      }
+    } else if (isRunner) {
+      const runX = Math.max(
+        PITCH_CONFIG.marginX + 70,
+        Math.min(PITCH_CONFIG.width - PITCH_CONFIG.marginX - 55, carrier.pos.x + attackDirX * 165),
+      );
+      const runY =
+        carrier.pos.y < targetGoalY ? PITCH_CONFIG.height * 0.62 : PITCH_CONFIG.height * 0.38;
+      const dx = runX - player.pos.x;
+      const dy = runY - player.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 12) {
+        moveX = dx / d;
+        moveY = dy / d;
+        sprint = true;
+      }
+    } else if (isShortSupport) {
+      const supX = Math.max(
+        PITCH_CONFIG.marginX + 65,
+        Math.min(PITCH_CONFIG.width - PITCH_CONFIG.marginX - 65, carrier.pos.x + attackDirX * 70),
+      );
+      const supY =
+        carrier.pos.y < targetGoalY
+          ? Math.min(PITCH_CONFIG.height - PITCH_CONFIG.marginY - 40, carrier.pos.y + 95)
+          : Math.max(PITCH_CONFIG.marginY + 40, carrier.pos.y - 95);
+      const dx = supX - player.pos.x;
+      const dy = supY - player.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 12) {
+        moveX = dx / d;
+        moveY = dy / d;
+        sprint = d > 80;
+      }
+    } else {
+      const widthX = Math.max(
+        PITCH_CONFIG.marginX + 60,
+        Math.min(PITCH_CONFIG.width - PITCH_CONFIG.marginX - 65, carrier.pos.x + attackDirX * 95),
+      );
+      const widthY =
+        player.homePos.y < targetGoalY ? PITCH_CONFIG.height * 0.22 : PITCH_CONFIG.height * 0.78;
+      const dx = widthX - player.pos.x;
+      const dy = widthY - player.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 14) {
+        moveX = dx / d;
+        moveY = dy / d;
+        sprint = d > 95;
+      }
+    }
+
+    return { moveX, moveY, sprint, kickHeld, kickJustReleased, passJustPressed };
+  }
+
+  private executeHumanDirectShot(
+    player: PlayerState,
+    moveX: number,
+    moveY: number,
+    shotPower: number,
+  ): boolean {
+    const currentDist = Math.hypot(this.ball.pos.x - player.pos.x, this.ball.pos.y - player.pos.y);
+    const canShoot =
+      this.ball.possessedByPlayerId === player.id ||
+      currentDist <= player.radius + this.ball.radius + 16;
+
+    if (!canShoot) return false;
+
+    const isRedTeam = player.team === 'team2';
+    const attackingRight = player.team === 'team1';
+    const goalTargetX = attackingRight
+      ? PITCH_CONFIG.width - PITCH_CONFIG.marginX
+      : PITCH_CONFIG.marginX;
+
+    const offsetRatio = Math.max(
+      -0.65,
+      Math.min(0.65, (player.pos.y - PITCH_CONFIG.height * 0.5) / (PITCH_CONFIG.goalWidth * 0.65)),
+    );
+    const goalTargetY = PITCH_CONFIG.height * 0.5 - offsetRatio * (PITCH_CONFIG.goalWidth * 0.28);
+
+    const toGoalX = goalTargetX - this.ball.pos.x;
+    const toGoalY = goalTargetY - this.ball.pos.y;
+    const goalDist = Math.max(1, Math.hypot(toGoalX, toGoalY));
+    const normGoalX = toGoalX / goalDist;
+    const normGoalY = toGoalY / goalDist;
+
+    const inputMag = Math.hypot(moveX, moveY);
+    let dirX: number;
+    let dirY: number;
+
+    if (inputMag > 0.15) {
+      const normInputX = moveX / inputMag;
+      const normInputY = moveY / inputMag;
+
+      const aimDot = normInputX * normGoalX + normInputY * normGoalY;
+      const baseAssist = isRedTeam ? 0.52 : 0.25;
+      const assist = aimDot > 0.2 ? baseAssist : isRedTeam ? 0.22 : 0;
+
+      const mixX = normInputX * (1 - assist) + normGoalX * assist;
+      const mixY = normInputY * (1 - assist) + normGoalY * assist;
+      const mixLen = Math.max(0.001, Math.hypot(mixX, mixY));
+
+      dirX = mixX / mixLen;
+      dirY = mixY / mixLen;
+    } else {
+      dirX = normGoalX;
+      dirY = normGoalY;
+    }
+
+    if (isRedTeam && goalDist > 260) {
+      dirY *= 0.82;
+      const reLen = Math.max(0.001, Math.hypot(dirX, dirY));
+      dirX /= reLen;
+      dirY /= reLen;
+    }
+
+    const minShotSpeed = isRedTeam ? 410 : 380;
+    const maxShotSpeed = isRedTeam ? 740 : 760;
+    const shotSpeed = minShotSpeed + (maxShotSpeed - minShotSpeed) * Math.min(1, shotPower);
+
+    this.ball.possessedByPlayerId = null;
+    this.ball.pos.x = player.pos.x + dirX * (player.radius + this.ball.radius + 4);
+    this.ball.pos.y = player.pos.y + dirY * (player.radius + this.ball.radius + 4);
+    this.ball.vel.x = dirX * shotSpeed;
+    this.ball.vel.y = dirY * shotSpeed;
+    this.ball.spin = Math.max(-1, Math.min(1, dirY * 0.72 * shotPower));
+
+    player.kickCooldown = 0.22;
+    player.charge = 0;
+    this.playSound('kick');
+    return true;
+  }
+
+  private step(dt: number): void {
+    this.elapsedTime += dt;
+
+    if (this.finished && this.victory) {
+      return;
+    }
+
+    if (this.stepCelebrationPhase(dt)) {
+      return;
+    }
+
+    if (!this.running || this.paused || this.finished) {
+      return;
+    }
+
+    if (this.stepMatchClock(dt)) {
+      return;
+    }
+
+    const humanTeam = this.getHumanTeam();
+    const humanSquad = this.getHumanSquad();
+
+    if (this.p1Input.switchPlayer) {
+      this.cycleControlledPlayer(humanTeam);
+    }
+    if (this.mode === 'pvp' && this.p2Input.switchPlayer) {
+      this.cycleControlledPlayer('team2');
+    }
+
+    const p1ControlledId = humanSquad[this.activeP1Index]?.id ?? null;
+    const p2ControlledId =
+      this.mode === 'pvp' ? (this.team2[this.activeP2Index]?.id ?? null) : null;
+
+    this.updateSupportCallTimers(dt, humanTeam, humanSquad, p1ControlledId, p2ControlledId);
+
     const allPlayers = [...this.team1, ...this.team2];
     const carrier = this.ball.possessedByPlayerId
       ? (allPlayers.find((p) => p.id === this.ball.possessedByPlayerId) ?? null)
       : null;
 
-    const rankTeam1 = this.getOutfieldDistanceRanking(this.team1);
-    const rankTeam2 = this.getOutfieldDistanceRanking(this.team2);
-
-    // Coordenação coletiva por time: define quem faz o bote, quem infiltra e quem dá apoio
-    const teamPresserId = new Map<TeamId, string | null>();
-    const teamRunnerId = new Map<TeamId, string | null>();
-    const teamShortSupportId = new Map<TeamId, string | null>();
-
-    for (const tid of ['team1', 'team2'] as TeamId[]) {
-      const squad = tid === 'team1' ? this.team1 : this.team2;
-      const outfields = squad.filter((p) => p.role !== 'gk');
-      const ranked = tid === 'team1' ? rankTeam1 : rankTeam2;
-
-      // Apenas 1 pressionador principal por time (o mais próximo da bola que não seja humano controlado)
-      const presser =
-        ranked.find((p) => {
-          const isCtrl = p.id === p1ControlledId || p.id === p2ControlledId;
-          return !isCtrl;
-        }) ?? null;
-      teamPresserId.set(tid, presser?.id ?? null);
-
-      // Escolhe 1 infiltrador mais avançado em direção ao gol adversário
-      const goalX = tid === 'team1' ? PITCH_CONFIG.width : 0;
-      const runner =
-        outfields
-          .filter((p) => p.id !== carrier?.id && p.id !== p1ControlledId && p.id !== p2ControlledId)
-          .sort((a, b) => Math.abs(goalX - a.pos.x) - Math.abs(goalX - b.pos.x))[0] ?? null;
-      teamRunnerId.set(tid, runner?.id ?? null);
-
-      // Escolhe 1 apoio curto em faixa oposta para tabela/triangulação
-      const anchorX = carrier ? carrier.pos.x : this.ball.pos.x;
-      const anchorY = carrier ? carrier.pos.y : this.ball.pos.y;
-      const shortSupport =
-        outfields
-          .filter(
-            (p) =>
-              p.id !== carrier?.id &&
-              p.id !== runner?.id &&
-              p.id !== p1ControlledId &&
-              p.id !== p2ControlledId,
-          )
-          .sort((a, b) => {
-            const distA = Math.hypot(a.pos.x - anchorX, a.pos.y - anchorY);
-            const distB = Math.hypot(b.pos.x - anchorX, b.pos.y - anchorY);
-            return Math.abs(distA - 125) - Math.abs(distB - 125);
-          })[0] ?? null;
-      teamShortSupportId.set(tid, shortSupport?.id ?? null);
-    }
+    const rolesByTeam: Record<TeamId, TeamRoleAssignments> = {
+      team1: this.computeTeamRoleAssignments('team1', carrier, p1ControlledId, p2ControlledId),
+      team2: this.computeTeamRoleAssignments('team2', carrier, p1ControlledId, p2ControlledId),
+    };
 
     for (const player of allPlayers) {
       const isP1 = player.id === p1ControlledId;
@@ -659,23 +985,11 @@ export class SoccerEngine {
         player,
         ball: this.ball,
         teammates,
+        opponents,
         difficulty: this.difficulty,
         isHumanControlled: isHuman,
         ...(humanInput ? { humanInput } : {}),
       });
-
-      let moveX = cmd.moveX;
-      let moveY = cmd.moveY;
-      let sprint = cmd.sprint;
-      let kickHeld = cmd.kickHeld;
-      let kickJustReleased = cmd.kickJustReleased;
-      let passJustPressed = cmd.passJustPressed;
-
-      const distToBall = Math.hypot(this.ball.pos.x - player.pos.x, this.ball.pos.y - player.pos.y);
-      const opponentHasBall = Boolean(carrier && carrier.team !== player.team);
-      const isPresser = teamPresserId.get(player.team) === player.id;
-      const isRunner = teamRunnerId.get(player.team) === player.id;
-      const isShortSupport = teamShortSupportId.get(player.team) === player.id;
 
       const supportActive =
         !isHuman &&
@@ -683,211 +997,20 @@ export class SoccerEngine {
         ((player.team === humanTeam && this.p1SupportCallTimer > 0) ||
           (this.mode === 'pvp' && player.team === 'team2' && this.p2SupportCallTimer > 0));
 
-      if (!isHuman && player.role !== 'gk') {
-        const attackDirX = player.team === 'team1' ? 1 : -1;
-        const targetGoalX =
-          player.team === 'team1'
-            ? PITCH_CONFIG.width - PITCH_CONFIG.marginX
-            : PITCH_CONFIG.marginX;
-        const ownGoalX =
-          player.team === 'team1'
-            ? PITCH_CONFIG.marginX
-            : PITCH_CONFIG.width - PITCH_CONFIG.marginX;
-        const targetGoalY = PITCH_CONFIG.height * 0.5;
+      const resolvedAction =
+        !isHuman && player.role !== 'gk'
+          ? this.computeAiOutfieldAdjustment(
+              player,
+              teammates,
+              opponents,
+              carrier,
+              rolesByTeam[player.team],
+              supportActive,
+              cmd,
+            )
+          : cmd;
 
-        if (supportActive) {
-          if (distToBall > 14) {
-            moveX = (this.ball.pos.x - player.pos.x) / distToBall;
-            moveY = (this.ball.pos.y - player.pos.y) / distToBall;
-            sprint = true;
-          }
-        } else if (this.ball.possessedByPlayerId === player.id) {
-          // Jogo coletivo com a bola: avalia finalização, passe para companheiro livre ou condução
-          const toGoalX = targetGoalX - player.pos.x;
-          const toGoalY = targetGoalY - player.pos.y;
-          const goalDist = Math.max(1, Math.hypot(toGoalX, toGoalY));
-
-          let nearestOppDist = Number.POSITIVE_INFINITY;
-          for (const opp of opponents) {
-            if (opp.role === 'gk') continue;
-            const d = Math.hypot(opp.pos.x - player.pos.x, opp.pos.y - player.pos.y);
-            if (d < nearestOppDist) nearestOppDist = d;
-          }
-
-          const bestPass = this.findBestCollectivePassTarget(player, teammates, opponents);
-
-          // Se está perto do gol com boa chance, finaliza
-          if (goalDist < 190 && player.kickCooldown <= 0) {
-            moveX = toGoalX / goalDist;
-            moveY = toGoalY / goalDist;
-            sprint = true;
-            kickHeld = true;
-            if (goalDist < 148) {
-              kickJustReleased = true;
-            }
-          } else if (
-            bestPass &&
-            player.kickCooldown <= 0 &&
-            (nearestOppDist < 58 || bestPass.score > 1.05)
-          ) {
-            // Passe coletivo para companheiro bem posicionado ou livre de marcação
-            const pmx = bestPass.mate.pos.x - player.pos.x;
-            const pmy = bestPass.mate.pos.y - player.pos.y;
-            const pmd = Math.hypot(pmx, pmy) || 1;
-            moveX = pmx / pmd;
-            moveY = pmy / pmd;
-            passJustPressed = true;
-          } else {
-            // Conduz com agilidade buscando abrir linha de ataque
-            const dodgeY = nearestOppDist < 65 ? (player.pos.y < targetGoalY ? -0.45 : 0.45) : 0;
-            const rawX = toGoalX / goalDist;
-            const rawY = toGoalY / goalDist + dodgeY;
-            const norm = Math.hypot(rawX, rawY) || 1;
-            moveX = rawX / norm;
-            moveY = rawY / norm;
-            sprint = goalDist > 95;
-          }
-        } else if (opponentHasBall) {
-          // Defesa coletiva coordenada: 1 pressionador dá o bote, os outros marcam e fecham espaços
-          if (isPresser) {
-            const leadX = this.ball.pos.x + this.ball.vel.x * 0.08 - player.pos.x;
-            const leadY = this.ball.pos.y + this.ball.vel.y * 0.08 - player.pos.y;
-            const bDist = Math.max(1, Math.hypot(leadX, leadY));
-            moveX = leadX / bDist;
-            moveY = leadY / bDist;
-            sprint = true;
-
-            if (
-              distToBall <= player.radius + this.ball.radius + 20 &&
-              player.kickCooldown <= 0.14
-            ) {
-              kickHeld = true;
-              kickJustReleased = true;
-            }
-          } else {
-            // Marcação zonal/cobertura escalonada para não deixar espaços livres
-            const lineFactor = player.role === 'def' ? 0.62 : 0.42;
-            const markX = Math.max(
-              PITCH_CONFIG.marginX + 55,
-              Math.min(
-                PITCH_CONFIG.width - PITCH_CONFIG.marginX - 55,
-                this.ball.pos.x * lineFactor + ownGoalX * (1 - lineFactor),
-              ),
-            );
-            const spreadY =
-              player.homePos.y < targetGoalY
-                ? Math.max(PITCH_CONFIG.marginY + 36, this.ball.pos.y - 78)
-                : Math.min(PITCH_CONFIG.height - PITCH_CONFIG.marginY - 36, this.ball.pos.y + 78);
-            const dx = markX - player.pos.x;
-            const dy = spreadY - player.pos.y;
-            const d = Math.hypot(dx, dy);
-            if (d > 12) {
-              moveX = dx / d;
-              moveY = dy / d;
-              sprint = d > 95;
-            }
-            // Se a bola passar muito perto de outro jogador, ele também tenta o bote
-            if (
-              distToBall <= player.radius + this.ball.radius + 16 &&
-              player.kickCooldown <= 0.14
-            ) {
-              kickHeld = true;
-              kickJustReleased = true;
-            }
-          }
-        } else if (!carrier) {
-          // Bola solta: apenas o pressionador disputa direto, os demais abrem linhas de recepção/rebote
-          if (isPresser && distToBall > 6) {
-            const predX = this.ball.pos.x + this.ball.vel.x * 0.12 - player.pos.x;
-            const predY = this.ball.pos.y + this.ball.vel.y * 0.12 - player.pos.y;
-            const d = Math.hypot(predX, predY) || 1;
-            moveX = predX / d;
-            moveY = predY / d;
-            sprint = true;
-          } else {
-            const openX = Math.max(
-              PITCH_CONFIG.marginX + 60,
-              Math.min(
-                PITCH_CONFIG.width - PITCH_CONFIG.marginX - 60,
-                this.ball.pos.x + attackDirX * 95,
-              ),
-            );
-            const openY =
-              player.homePos.y < targetGoalY
-                ? PITCH_CONFIG.height * 0.28
-                : PITCH_CONFIG.height * 0.72;
-            const dx = openX - player.pos.x;
-            const dy = openY - player.pos.y;
-            const d = Math.hypot(dx, dy);
-            if (d > 14) {
-              moveX = dx / d;
-              moveY = dy / d;
-              sprint = d > 95;
-            }
-          }
-        } else {
-          // Companheiro com a bola: papéis coletivos distintos (infiltrador, apoio curto e largura)
-          if (isRunner) {
-            const runX = Math.max(
-              PITCH_CONFIG.marginX + 70,
-              Math.min(
-                PITCH_CONFIG.width - PITCH_CONFIG.marginX - 55,
-                carrier.pos.x + attackDirX * 165,
-              ),
-            );
-            const runY =
-              carrier.pos.y < targetGoalY ? PITCH_CONFIG.height * 0.62 : PITCH_CONFIG.height * 0.38;
-            const dx = runX - player.pos.x;
-            const dy = runY - player.pos.y;
-            const d = Math.hypot(dx, dy);
-            if (d > 12) {
-              moveX = dx / d;
-              moveY = dy / d;
-              sprint = true;
-            }
-          } else if (isShortSupport) {
-            const supX = Math.max(
-              PITCH_CONFIG.marginX + 65,
-              Math.min(
-                PITCH_CONFIG.width - PITCH_CONFIG.marginX - 65,
-                carrier.pos.x + attackDirX * 70,
-              ),
-            );
-            const supY =
-              carrier.pos.y < targetGoalY
-                ? Math.min(PITCH_CONFIG.height - PITCH_CONFIG.marginY - 40, carrier.pos.y + 95)
-                : Math.max(PITCH_CONFIG.marginY + 40, carrier.pos.y - 95);
-            const dx = supX - player.pos.x;
-            const dy = supY - player.pos.y;
-            const d = Math.hypot(dx, dy);
-            if (d > 12) {
-              moveX = dx / d;
-              moveY = dy / d;
-              sprint = d > 80;
-            }
-          } else {
-            const widthX = Math.max(
-              PITCH_CONFIG.marginX + 60,
-              Math.min(
-                PITCH_CONFIG.width - PITCH_CONFIG.marginX - 65,
-                carrier.pos.x + attackDirX * 95,
-              ),
-            );
-            const widthY =
-              player.homePos.y < targetGoalY
-                ? PITCH_CONFIG.height * 0.22
-                : PITCH_CONFIG.height * 0.78;
-            const dx = widthX - player.pos.x;
-            const dy = widthY - player.pos.y;
-            const d = Math.hypot(dx, dy);
-            if (d > 14) {
-              moveX = dx / d;
-              moveY = dy / d;
-              sprint = d > 95;
-            }
-          }
-        }
-      }
+      const { moveX, moveY, sprint, kickHeld, kickJustReleased, passJustPressed } = resolvedAction;
 
       const speedOverride = isHumanSidePlayer
         ? HUMAN_PLAYER_MAX_SPEED
@@ -909,7 +1032,7 @@ export class SoccerEngine {
           currentDist <= player.radius + this.ball.radius + 14
         ) {
           const receiver = executeDirectedPass(player, teammates, this.ball, moveX, moveY);
-          this.audio.play('pass');
+          this.playSound('pass');
           if (receiver) {
             if (player.team === humanTeam) {
               const idx = humanSquad.findIndex((m) => m.id === receiver.id);
@@ -924,87 +1047,10 @@ export class SoccerEngine {
 
       const releasedShot = kickJustReleased;
       const shotPower = releasedShot ? Math.max(0.58, player.charge) : player.charge;
-      let didDirectShot = false;
-
-      if (releasedShot && isHuman) {
-        const currentDist = Math.hypot(
-          this.ball.pos.x - player.pos.x,
-          this.ball.pos.y - player.pos.y,
-        );
-        const canShoot =
-          this.ball.possessedByPlayerId === player.id ||
-          currentDist <= player.radius + this.ball.radius + 16;
-
-        if (canShoot) {
-          const isRedTeam = player.team === 'team2';
-          const attackingRight = player.team === 'team1';
-          const goalTargetX = attackingRight
-            ? PITCH_CONFIG.width - PITCH_CONFIG.marginX
-            : PITCH_CONFIG.marginX;
-
-          const offsetRatio = Math.max(
-            -0.65,
-            Math.min(
-              0.65,
-              (player.pos.y - PITCH_CONFIG.height * 0.5) / (PITCH_CONFIG.goalWidth * 0.65),
-            ),
-          );
-          const goalTargetY =
-            PITCH_CONFIG.height * 0.5 - offsetRatio * (PITCH_CONFIG.goalWidth * 0.28);
-
-          const toGoalX = goalTargetX - this.ball.pos.x;
-          const toGoalY = goalTargetY - this.ball.pos.y;
-          const goalDist = Math.max(1, Math.hypot(toGoalX, toGoalY));
-          const normGoalX = toGoalX / goalDist;
-          const normGoalY = toGoalY / goalDist;
-
-          const inputMag = Math.hypot(moveX, moveY);
-          let dirX: number;
-          let dirY: number;
-
-          if (inputMag > 0.15) {
-            const normInputX = moveX / inputMag;
-            const normInputY = moveY / inputMag;
-
-            const aimDot = normInputX * normGoalX + normInputY * normGoalY;
-            const baseAssist = isRedTeam ? 0.52 : 0.25;
-            const assist = aimDot > 0.2 ? baseAssist : isRedTeam ? 0.22 : 0;
-
-            const mixX = normInputX * (1 - assist) + normGoalX * assist;
-            const mixY = normInputY * (1 - assist) + normGoalY * assist;
-            const mixLen = Math.max(0.001, Math.hypot(mixX, mixY));
-
-            dirX = mixX / mixLen;
-            dirY = mixY / mixLen;
-          } else {
-            dirX = normGoalX;
-            dirY = normGoalY;
-          }
-
-          if (isRedTeam && goalDist > 260) {
-            dirY *= 0.82;
-            const reLen = Math.max(0.001, Math.hypot(dirX, dirY));
-            dirX /= reLen;
-            dirY /= reLen;
-          }
-
-          const minShotSpeed = isRedTeam ? 410 : 380;
-          const maxShotSpeed = isRedTeam ? 740 : 760;
-          const shotSpeed = minShotSpeed + (maxShotSpeed - minShotSpeed) * Math.min(1, shotPower);
-
-          this.ball.possessedByPlayerId = null;
-          this.ball.pos.x = player.pos.x + dirX * (player.radius + this.ball.radius + 4);
-          this.ball.pos.y = player.pos.y + dirY * (player.radius + this.ball.radius + 4);
-          this.ball.vel.x = dirX * shotSpeed;
-          this.ball.vel.y = dirY * shotSpeed;
-          this.ball.spin = Math.max(-1, Math.min(1, dirY * 0.72 * shotPower));
-
-          player.kickCooldown = 0.22;
-          player.charge = 0;
-          didDirectShot = true;
-          this.audio.play('kick');
-        }
-      }
+      const didDirectShot =
+        releasedShot && isHuman
+          ? this.executeHumanDirectShot(player, moveX, moveY, shotPower)
+          : false;
 
       if (!didDirectShot) {
         const touched = resolvePlayerBallCollision(player, this.ball, shotPower, releasedShot);
@@ -1014,7 +1060,7 @@ export class SoccerEngine {
             this.assignControlToPlayer(player.id);
           }
           if (releasedShot || shotPower > 0.34) {
-            this.audio.play('kick');
+            this.playSound('kick');
           }
         }
       }
@@ -1115,7 +1161,7 @@ export class SoccerEngine {
     this.nextKickoffTeam = scoringTeam === 'team1' ? 'team2' : 'team1';
     this.ball.possessedByPlayerId = null;
     this.celebration = createGoalCelebration(scoringTeam);
-    this.audio.play('goal');
+    this.playSound('goal');
     this.emitHud();
   }
 
@@ -1136,7 +1182,7 @@ export class SoccerEngine {
       this.tournament = outcome.nextState;
       this.humanEliminatedInTournament = outcome.humanEliminated;
       this.victory = outcome.tournamentWon;
-      this.audio.play(this.victory ? 'victory' : 'fulltime');
+      this.playSound(this.victory ? 'victory' : 'fulltime');
       this.emitHud();
       this.renderFrame();
 
@@ -1149,7 +1195,7 @@ export class SoccerEngine {
     }
 
     this.victory = this.player1Score > this.player2Score;
-    this.audio.play(this.victory ? 'victory' : 'fulltime');
+    this.playSound(this.victory ? 'victory' : 'fulltime');
     this.emitHud();
     this.renderFrame();
 
@@ -1195,6 +1241,7 @@ export class SoccerEngine {
   }
 
   private renderFrame(): void {
+    if (!this.canvas || this.canvas.width <= 0 || this.canvas.height <= 0) return;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
 

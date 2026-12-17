@@ -25,78 +25,25 @@
       />
     </section>
 
-    <div v-if="hud.running && !hud.paused && !hud.finished" class="mobile-controls-overlay">
+    <div v-if="isTouchOverlayVisible" class="mobile-controls-overlay">
       <div class="mobile-dpad">
-        <div style="grid-column: 2; grid-row: 1">
+        <div v-for="dir in dpadButtons" :key="dir.id" :class="dir.slotClass">
           <q-btn
             color="orange"
-            icon="arrow_upward"
+            :icon="dir.icon"
             size="md"
             unelevated
             class="dpad-btn"
-            @mousedown="setMove(0, -1)"
+            @mousedown="setMove(dir.dx, dir.dy)"
             @mouseup="setMove(0, 0)"
             @mouseleave="setMove(0, 0)"
-            @touchstart.prevent="setMove(0, -1)"
-            @touchend.prevent="setMove(0, 0)"
-            @touchcancel.prevent="setMove(0, 0)"
-          />
-        </div>
-
-        <div style="grid-column: 1; grid-row: 2; margin-top: -15px; margin-left: 15px">
-          <q-btn
-            style="margin-top: 8px; margin-left: -10px"
-            color="orange"
-            icon="arrow_back"
-            size="md"
-            unelevated
-            class="dpad-btn"
-            @mousedown="setMove(-1, 0)"
-            @mouseup="setMove(0, 0)"
-            @mouseleave="setMove(0, 0)"
-            @touchstart.prevent="setMove(-1, 0)"
-            @touchend.prevent="setMove(0, 0)"
-            @touchcancel.prevent="setMove(0, 0)"
-          />
-        </div>
-
-        <!-- Baixo -->
-        <div style="grid-column: 2; grid-row: 2; margin-top: -15px">
-          <q-btn
-            style="margin-top: 8px"
-            color="orange"
-            icon="arrow_downward"
-            size="md"
-            unelevated
-            class="dpad-btn"
-            @mousedown="setMove(0, 1)"
-            @mouseup="setMove(0, 0)"
-            @mouseleave="setMove(0, 0)"
-            @touchstart.prevent="setMove(0, 1)"
-            @touchend.prevent="setMove(0, 0)"
-            @touchcancel.prevent="setMove(0, 0)"
-          />
-        </div>
-
-        <div style="grid-column: 3; grid-row: 2; margin-top: -15px; margin-left: -15px">
-          <q-btn
-            style="margin-top: 8px; margin-left: 9px"
-            color="orange"
-            icon="arrow_forward"
-            size="md"
-            unelevated
-            class="dpad-btn"
-            @mousedown="setMove(1, 0)"
-            @mouseup="setMove(0, 0)"
-            @mouseleave="setMove(0, 0)"
-            @touchstart.prevent="setMove(1, 0)"
+            @touchstart.prevent="setMove(dir.dx, dir.dy)"
             @touchend.prevent="setMove(0, 0)"
             @touchcancel.prevent="setMove(0, 0)"
           />
         </div>
       </div>
 
-      <!-- Botões de ação -->
       <div class="mobile-actions">
         <q-btn
           color="red-6"
@@ -159,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import SoccerCanvas from '../components/soccer/SoccerCanvas.vue';
 import SoccerHud from '../components/soccer/SoccerHud.vue';
 import SoccerOverlays from '../components/soccer/SoccerOverlays.vue';
@@ -179,101 +126,176 @@ type HudWithOptionalDuration = SoccerHudSnapshot & {
   matchDurationSeconds?: number;
 };
 
-type EngineWithTournament = SoccerEngine & {
+interface SoccerPageEngine {
+  setMode: (mode: GameMode) => void;
+  startMatch: () => void;
+  setDifficulty: (difficulty: DifficultyLevel) => void;
   setMatchDuration?: (seconds: number) => void;
   startTournamentMode?: (humanTeam?: TeamId) => void;
   startKnockoutTournament?: (humanTeam?: TeamId) => void;
   advanceTournamentMatch?: () => void;
-};
+  togglePause: () => void;
+  exitToMenu: () => void;
+  toggleMute: () => void;
+  setPlayerInputs: (p1: SoccerInputState, p2: SoccerInputState) => void;
+  dispose: () => void;
+}
+
+interface DpadButtonSpec {
+  id: 'up' | 'left' | 'down' | 'right';
+  icon: string;
+  dx: number;
+  dy: number;
+  slotClass: string;
+}
+
+const dpadButtons: readonly DpadButtonSpec[] = [
+  { id: 'up', icon: 'arrow_upward', dx: 0, dy: -1, slotClass: 'dpad-slot dpad-slot--up' },
+  { id: 'left', icon: 'arrow_back', dx: -1, dy: 0, slotClass: 'dpad-slot dpad-slot--left' },
+  { id: 'down', icon: 'arrow_downward', dx: 0, dy: 1, slotClass: 'dpad-slot dpad-slot--down' },
+  {
+    id: 'right',
+    icon: 'arrow_forward',
+    dx: 1,
+    dy: 0,
+    slotClass: 'dpad-slot dpad-slot--right',
+  },
+] as const;
+
+function createInitialHudState(
+  durationSeconds: number = PITCH_CONFIG.matchDurationSeconds,
+): HudWithOptionalDuration {
+  const defaultMode = SOCCER_RUNTIME_CONFIG.defaultMode;
+  return {
+    running: false,
+    paused: false,
+    finished: false,
+    victory: false,
+    mode: defaultMode,
+    humanTeam: defaultMode === 'pve' ? 'team2' : 'team1',
+    player1Score: 0,
+    player2Score: 0,
+    bestGoalDiff: 0,
+    timeLeft: durationSeconds,
+    matchDurationSeconds: durationSeconds,
+    difficulty: SOCCER_RUNTIME_CONFIG.defaultDifficulty,
+    isMuted: false,
+    mobileSupported: true,
+    goldenGoal: false,
+    tournament: null,
+  };
+}
+
+function mergeInputStates(base: SoccerInputState, touch: SoccerInputState): SoccerInputState {
+  const moveX = Math.max(-1, Math.min(1, base.moveX + touch.moveX));
+  const moveY = Math.max(-1, Math.min(1, base.moveY + touch.moveY));
+
+  return {
+    moveX,
+    moveY,
+    sprint: base.sprint || touch.sprint,
+    kickHeld: base.kickHeld || touch.kickHeld,
+    kickJustReleased: base.kickJustReleased || touch.kickJustReleased,
+    passJustPressed: base.passJustPressed || touch.passJustPressed,
+    switchPlayer: base.switchPlayer || touch.switchPlayer,
+  };
+}
 
 const canvasComponentRef = ref<InstanceType<typeof SoccerCanvas> | null>(null);
-const engineRef = ref<EngineWithTournament | null>(null);
+const engineRef = ref<SoccerPageEngine | null>(null);
 const tournamentSelectedInMenu = ref(false);
+
+const latestKeyboardInputs = ref<{ p1: SoccerInputState; p2: SoccerInputState }>({
+  p1: createEmptyInput(),
+  p2: createEmptyInput(),
+});
 
 const touchP1Input = ref<SoccerInputState>(createEmptyInput());
 const touchP2Input = ref<SoccerInputState>(createEmptyInput());
+const hud = ref<HudWithOptionalDuration>(createInitialHudState());
 
-const hud = ref<HudWithOptionalDuration>({
-  running: false,
-  paused: false,
-  finished: false,
-  victory: false,
-  mode: SOCCER_RUNTIME_CONFIG.defaultMode,
-  humanTeam: SOCCER_RUNTIME_CONFIG.defaultMode === 'pve' ? 'team2' : 'team1',
-  player1Score: 0,
-  player2Score: 0,
-  bestGoalDiff: 0,
-  timeLeft: PITCH_CONFIG.matchDurationSeconds,
-  matchDurationSeconds: PITCH_CONFIG.matchDurationSeconds,
-  difficulty: SOCCER_RUNTIME_CONFIG.defaultDifficulty,
-  isMuted: false,
-  mobileSupported: true,
-  goldenGoal: false,
-  tournament: null,
-});
+const isTouchOverlayVisible = computed(
+  () => hud.value.running && !hud.value.paused && !hud.value.finished,
+);
 
-function syncTouchInputs(): void {
+function consumeOneShotTouchFlags(input: SoccerInputState): void {
+  input.kickJustReleased = false;
+  input.passJustPressed = false;
+  input.switchPlayer = false;
+}
+
+function flushCombinedInputs(): void {
   const engine = engineRef.value;
   if (!engine) return;
 
-  engine.setPlayerInputs({ ...touchP1Input.value }, { ...touchP2Input.value });
+  const combinedP1 = mergeInputStates(latestKeyboardInputs.value.p1, touchP1Input.value);
+  const combinedP2 = mergeInputStates(latestKeyboardInputs.value.p2, touchP2Input.value);
 
-  touchP1Input.value.kickJustReleased = false;
-  touchP1Input.value.passJustPressed = false;
-  touchP1Input.value.switchPlayer = false;
+  engine.setPlayerInputs(combinedP1, combinedP2);
 
-  touchP2Input.value.kickJustReleased = false;
-  touchP2Input.value.passJustPressed = false;
-  touchP2Input.value.switchPlayer = false;
+  consumeOneShotTouchFlags(touchP1Input.value);
+  consumeOneShotTouchFlags(touchP2Input.value);
 }
 
 function setMove(dx: number, dy: number): void {
   touchP1Input.value.moveX = dx;
   touchP1Input.value.moveY = dy;
-  syncTouchInputs();
+  flushCombinedInputs();
 }
 
 function setKickHeld(held: boolean): void {
   touchP1Input.value.kickHeld = held;
-  syncTouchInputs();
+  flushCombinedInputs();
 }
 
 function releaseKick(): void {
   if (touchP1Input.value.kickHeld) {
     touchP1Input.value.kickHeld = false;
     touchP1Input.value.kickJustReleased = true;
-    syncTouchInputs();
+    flushCombinedInputs();
   }
 }
 
 function triggerPass(): void {
   touchP1Input.value.passJustPressed = true;
-  syncTouchInputs();
+  flushCombinedInputs();
 }
 
 function setSprint(active: boolean): void {
   touchP1Input.value.sprint = active;
-  syncTouchInputs();
+  flushCombinedInputs();
 }
 
 function triggerSwitchPlayer(): void {
   touchP1Input.value.switchPlayer = true;
-  syncTouchInputs();
+  flushCombinedInputs();
 }
 
 function resetTouchInputs(): void {
   touchP1Input.value = createEmptyInput();
   touchP2Input.value = createEmptyInput();
-  syncTouchInputs();
+  flushCombinedInputs();
 }
 
 const { emitNow } = useSoccerControls({
   getMode: () => (hud.value.mode === 'tournament' ? 'pve' : hud.value.mode),
-  isMatchActive: () => hud.value.running && !hud.value.paused && !hud.value.finished,
+  isMatchActive: () => isTouchOverlayVisible.value,
   onInputsChange: (p1, p2) => {
-    engineRef.value?.setPlayerInputs(p1, p2);
+    latestKeyboardInputs.value = { p1: { ...p1 }, p2: { ...p2 } };
+    flushCombinedInputs();
   },
 });
+
+function startTournamentOnEngine(engine: SoccerPageEngine, humanTeam: TeamId): void {
+  if (typeof engine.startTournamentMode === 'function') {
+    engine.startTournamentMode(humanTeam);
+  } else if (typeof engine.startKnockoutTournament === 'function') {
+    engine.startKnockoutTournament(humanTeam);
+  } else {
+    engine.setMode('tournament');
+    engine.startMatch();
+  }
+}
 
 function handleStartMatch(): void {
   resetTouchInputs();
@@ -291,15 +313,7 @@ function handleStartTournament(humanTeam: TeamId = 'team2'): void {
 
   resetTouchInputs();
   tournamentSelectedInMenu.value = true;
-
-  if (typeof engine.startTournamentMode === 'function') {
-    engine.startTournamentMode(humanTeam);
-  } else if (typeof engine.startKnockoutTournament === 'function') {
-    engine.startKnockoutTournament(humanTeam);
-  } else {
-    engine.setMode('tournament');
-    engine.startMatch();
-  }
+  startTournamentOnEngine(engine, humanTeam);
 
   hud.value = {
     ...hud.value,
@@ -327,10 +341,10 @@ function handleExitToMenu(): void {
   tournamentSelectedInMenu.value = false;
   engineRef.value?.exitToMenu();
   hud.value = {
-    ...hud.value,
-    mode: SOCCER_RUNTIME_CONFIG.defaultMode,
-    tournament: null,
-    goldenGoal: false,
+    ...createInitialHudState(hud.value.matchDurationSeconds),
+    difficulty: hud.value.difficulty,
+    isMuted: hud.value.isMuted,
+    bestGoalDiff: hud.value.bestGoalDiff,
   };
 }
 
@@ -415,7 +429,7 @@ onMounted(() => {
     return;
   }
 
-  engineRef.value = new SoccerEngine(canvasEl, (snapshot) => {
+  const createdEngine = new SoccerEngine(canvasEl, (snapshot) => {
     const isTournamentActive = Boolean(
       tournamentSelectedInMenu.value ||
       snapshot.tournament?.active ||
@@ -431,6 +445,7 @@ onMounted(() => {
     };
   });
 
+  engineRef.value = createdEngine as unknown as SoccerPageEngine;
   emitNow();
 });
 
@@ -500,6 +515,29 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-items: center;
   pointer-events: auto;
+}
+
+.dpad-slot--up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.dpad-slot--left {
+  grid-column: 1;
+  grid-row: 2;
+  transform: translate(5px, -7px);
+}
+
+.dpad-slot--down {
+  grid-column: 2;
+  grid-row: 2;
+  transform: translateY(-7px);
+}
+
+.dpad-slot--right {
+  grid-column: 3;
+  grid-row: 2;
+  transform: translate(-6px, -7px);
 }
 
 .dpad-btn {
