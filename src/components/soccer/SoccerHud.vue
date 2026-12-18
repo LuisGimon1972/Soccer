@@ -121,7 +121,7 @@ const formattedBestDiff = computed(() => {
 });
 
 const modeLabel = computed(() => {
-  if (props.hud.mode === 'tournament') return 'Torneo (4)';
+  if (props.hud.mode === 'tournament') return 'Tournament (4)';
   if (props.hud.mode === 'pvp') return 'Human vs Human';
   return 'Human vs AI';
 });

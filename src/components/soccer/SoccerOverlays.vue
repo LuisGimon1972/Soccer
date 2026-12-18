@@ -45,13 +45,13 @@
               :aria-pressed="currentMode === 'tournament'"
               @click="emit('select-mode', 'tournament')"
             >
-              Torneo (4)
+              Tournament (4)
             </button>
           </div>
         </div>
 
         <div v-if="currentMode === 'tournament'" class="menu-tournament-preview">
-          <div class="menu-tournament-title">MATA-MATA • 4 PARTICIPANTES</div>
+          <div class="menu-tournament-title">KNOCKOUT • 4 CONTENDERS</div>
           <template v-if="hud.tournament?.matches?.length">
             <div class="menu-tournament-list">
               <span v-for="m in hud.tournament.matches" :key="m.id">
@@ -68,8 +68,8 @@
           <template v-else>
             <div class="menu-tournament-list">
               <span>SF1: TITAN UNITED vs P1</span>
-              <span>SF2: ATLAS (FILA 3) vs P1</span>
-              <span>FINAL: FILA 0 (AMARELO) vs P1 → Campeão</span>
+              <span>SF2: ATLAS (ROW 3) vs P1</span>
+              <span>FINAL: ROW 0 (YELLOW) vs P1 → Champion</span>
             </div>
           </template>
         </div>
@@ -147,7 +147,7 @@
           </div>
         </div>
 
-        <!-- Controles e regras -->
+        <!-- Controls and rules -->
         <div class="menu-info-row">
           <div class="menu-info-box">
             <strong>
@@ -179,7 +179,7 @@
             class="menu-btn-primary menu-btn-primary--start play-match-inline"
             @click="handlePlayClick"
           >
-            {{ currentMode === 'tournament' ? 'Start Torneo' : 'Play Match' }}
+            {{ currentMode === 'tournament' ? 'Start Tournament' : 'Play Match' }}
           </button>
 
           <q-btn
@@ -223,7 +223,7 @@
       </div>
     </div>
 
-    <!-- Modal de fim de jogo -->
+    <!-- Full-time modal -->
     <div
       v-else-if="hud.finished"
       class="menu-backdrop"
@@ -330,7 +330,7 @@
             class="menu-btn-primary"
             @click="emit('advance-tournament')"
           >
-            Next Torneo Match
+            Next Tournament Match
           </button>
           <button
             v-else-if="currentMode === 'tournament'"
@@ -338,7 +338,7 @@
             class="menu-btn-primary"
             @click="emit('start-tournament')"
           >
-            Play New Torneo
+            Play New Tournament
           </button>
           <button v-else type="button" class="menu-btn-primary" @click="emit('restart-match')">
             Play Again
@@ -352,8 +352,9 @@
 
 <script setup lang="ts">
 import { computed, useId } from 'vue';
-import type { DifficultyLevel, GameMode, SoccerHudSnapshot } from '../../game/soccer/soccerTypes';
 import { useRouter } from 'vue-router';
+import type { DifficultyLevel, GameMode, SoccerHudSnapshot } from '../../game/soccer/soccerTypes';
+
 const router = useRouter();
 
 type HudOverlayProps = SoccerHudSnapshot & {
@@ -380,7 +381,7 @@ const emit = defineEmits<{
 const exitGame = () => {
   emit('exit-game');
   window.close();
-  // Troque '/home' ou '/menu' pela rota real da sua página inicial fora do jogo
+  // Replace with your app's home route outside the game if different from '/'
   if (router.currentRoute.value.path !== '/') {
     router.push('/');
   }
@@ -399,8 +400,8 @@ const opponentLabel = computed(() => {
 
 const endTitle = computed(() => {
   if (props.hud.tournament) {
-    if (props.hud.victory) return 'Torneo Champion!';
-    if (props.hud.tournament.eliminated) return 'Eliminated in Torneo';
+    if (props.hud.victory) return 'Tournament Champion!';
+    if (props.hud.tournament.eliminated) return 'Eliminated in Tournament';
     if (props.hud.tournament.canAdvanceNextMatch) return 'Qualified for Next Round!';
   }
   return props.hud.victory ? 'Victory!' : 'Match Finished';

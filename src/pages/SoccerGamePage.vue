@@ -49,7 +49,7 @@
           color="red-6"
           text-color="white"
           icon="sports_soccer"
-          label="Chutar"
+          label="Shoot"
           unelevated
           no-caps
           class="mobile-action-btn mobile-action-btn--kick"
@@ -65,7 +65,7 @@
           color="blue-7"
           text-color="white"
           icon="call_made"
-          label="Passar"
+          label="Pass"
           unelevated
           no-caps
           class="mobile-action-btn"
@@ -93,7 +93,7 @@
           color="teal-7"
           text-color="white"
           icon="swap_horiz"
-          label="Trocar"
+          label="Switch"
           unelevated
           no-caps
           class="mobile-action-btn"

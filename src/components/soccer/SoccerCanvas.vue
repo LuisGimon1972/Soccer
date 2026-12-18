@@ -15,6 +15,10 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { PITCH_CONFIG } from '../../game/soccer/soccerConfig';
 
+const emit = defineEmits<{
+  resized: [];
+}>();
+
 const containerRef = ref<HTMLDivElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 
@@ -26,7 +30,8 @@ function syncCanvasResolution(): void {
   const targetW = Math.round(PITCH_CONFIG.width * dpr);
   const targetH = Math.round(PITCH_CONFIG.height * dpr);
 
-  if (canvas.width !== targetW || canvas.height !== targetH) {
+  const sizeChanged = canvas.width !== targetW || canvas.height !== targetH;
+  if (sizeChanged) {
     canvas.width = targetW;
     canvas.height = targetH;
   }
@@ -34,6 +39,10 @@ function syncCanvasResolution(): void {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  if (sizeChanged) {
+    emit('resized');
   }
 }
 
