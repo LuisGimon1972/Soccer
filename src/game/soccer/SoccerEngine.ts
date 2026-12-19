@@ -34,6 +34,7 @@ import type {
   RefereeState,
   SoccerHudSnapshot,
   SoccerInputState,
+  SoccerPhase,
   TeamId,
   TournamentHudSnapshot,
 } from './soccerTypes';
@@ -74,6 +75,7 @@ export class SoccerEngine {
 
   private running = false;
   private paused = false;
+  private adMuted = false;
   private finished = false;
   private victory = false;
   private goldenGoal = false;
@@ -115,6 +117,7 @@ export class SoccerEngine {
   }
 
   private playSound(sound: 'whistle' | 'pass' | 'kick' | 'goal' | 'victory' | 'fulltime'): void {
+    if (this.adMuted) return;
     try {
       this.audio.play(sound);
     } catch {
@@ -306,9 +309,11 @@ export class SoccerEngine {
   }
 
   public startKnockoutTournament(humanTeam: TeamId = 'team2'): void {
-    try {
-      void this.audio.unlock();
-    } catch {}
+    if (!this.adMuted) {
+      try {
+        void this.audio.unlock();
+      } catch {}
+    }
     this.mode = 'tournament';
     this.humanEliminatedInTournament = false;
     this.tournament = createFourTeamKnockout(humanTeam);
@@ -405,6 +410,11 @@ export class SoccerEngine {
     this.clearInputEdgeFlags();
     this.emitHud();
     if (!this.paused) {
+      if (!this.adMuted) {
+        try {
+          void this.audio.unlock();
+        } catch {}
+      }
       this.lastTimestamp = performance.now();
       this.startLoop();
     } else {
@@ -438,6 +448,43 @@ export class SoccerEngine {
     this.emitHud();
   }
 
+  public setMuted(muted: boolean): void {
+    try {
+      const audioWithSetter = this.audio as SoccerAudioController & {
+        setMuted?: (value: boolean) => void;
+      };
+      if (typeof audioWithSetter.setMuted === 'function') {
+        audioWithSetter.setMuted(muted);
+      } else if (this.audio.isMuted() !== muted) {
+        this.audio.toggleMute();
+      }
+    } catch {}
+    this.emitHud();
+  }
+
+  public setAdMuted(muted: boolean): void {
+    this.adMuted = muted;
+    try {
+      const audioWithAdSetter = this.audio as SoccerAudioController & {
+        setAdMuted?: (value: boolean) => void;
+      };
+      if (typeof audioWithAdSetter.setAdMuted === 'function') {
+        audioWithAdSetter.setAdMuted(muted);
+      } else if (this.audio.isMuted() !== muted) {
+        this.audio.toggleMute();
+      }
+      if (!muted) {
+        void this.audio.unlock();
+      }
+    } catch {}
+
+    if (muted) {
+      this.stopLoop();
+    } else if (!this.paused && (this.running || (this.finished && this.victory))) {
+      this.startLoop();
+    }
+  }
+
   public dispose(): void {
     this.stopLoop();
     try {
@@ -446,9 +493,14 @@ export class SoccerEngine {
   }
 
   private startLoop(): void {
-    if (this.rafId !== null) return;
+    if (this.rafId !== null || this.adMuted) return;
     this.lastTimestamp = performance.now();
     const tick = (now: number) => {
+      if (this.adMuted) {
+        this.rafId = null;
+        return;
+      }
+
       const rawDt = (now - this.lastTimestamp) / 1000;
       this.lastTimestamp = now;
       const dt = Math.min(SOCCER_RUNTIME_CONFIG.maxDeltaSeconds, Math.max(0, safeNum(rawDt)));
@@ -1213,8 +1265,8 @@ export class SoccerEngine {
 
     const stageLabel =
       this.tournament.stage === 'champion'
-        ? 'CAMPEÃO DO TORNEIO'
-        : (currentMatch?.label ?? 'TORNEO');
+        ? 'TOURNAMENT CHAMPION'
+        : (currentMatch?.label ?? 'TOURNAMENT');
 
     const canAdvanceNextMatch = Boolean(
       this.finished && this.tournament.active && !this.humanEliminatedInTournament && !this.victory,
@@ -1238,6 +1290,14 @@ export class SoccerEngine {
         awayScore: m.awayScore,
       })),
     };
+  }
+
+  private computePhase(): SoccerPhase {
+    if (!this.running && !this.finished) return 'menu';
+    if (this.finished) return 'full_time';
+    if (this.paused) return 'paused';
+    if (this.celebration.active) return 'goal';
+    return 'playing';
   }
 
   private renderFrame(): void {
@@ -1282,6 +1342,7 @@ export class SoccerEngine {
 
   private emitHud(): void {
     this.onHudChange({
+      phase: this.computePhase(),
       running: this.running,
       paused: this.paused,
       finished: this.finished,

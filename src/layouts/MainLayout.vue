@@ -1,5 +1,5 @@
 <template>
-  <q-layout view="lHh Lpr lFf">
+  <q-layout view="lHh Lpr lFf" class="soccer-layout">
     <q-header elevated class="bg-primary text-white">
       <q-toolbar class="soccer-toolbar">
         <q-toolbar-title class="soccer-toolbar-title"> Soccer Evolution Game </q-toolbar-title>
@@ -14,16 +14,24 @@
 </template>
 
 <script setup lang="ts">
-// Layout limpo sem menu lateral
+// Clean layout without side drawer
 </script>
 
 <style scoped>
+.soccer-layout {
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
 .soccer-toolbar {
   gap: 12px;
 }
 
 .soccer-toolbar-title {
   font-size: clamp(1rem, 2.2vw, 1.25rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .soccer-dev-credit {
@@ -32,6 +40,6 @@
 }
 
 .soccer-page-container {
-  overflow-x: auto;
+  overflow: hidden;
 }
 </style>

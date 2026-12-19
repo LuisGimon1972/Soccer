@@ -46,7 +46,7 @@ interface KitPalette {
 const ATLAS_COLS = 6;
 const ATLAS_ROWS = 6;
 const ATLAS_PADDING_RATIO = 0.04;
-const ATLAS_SRC = 'images/AtlasSoccer.png';
+const ATLAS_SRC = './images/AtlasSoccer.png';
 
 // Ajuste estes valores para deixar os sprites maiores ou menores
 const PLAYER_SPRITE_HEIGHT = 64;
@@ -657,15 +657,17 @@ function drawCelebrationParticles(
   ctx: CanvasRenderingContext2D,
   celebration: GoalCelebrationState,
 ): void {
+  if (celebration.particles.length === 0) return;
+
+  ctx.save();
   for (const p of celebration.particles) {
-    ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
     ctx.fillStyle = p.color;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
+  ctx.restore();
 }
 
 function drawGoalBanner(

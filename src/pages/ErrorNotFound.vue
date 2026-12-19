@@ -3,7 +3,7 @@
     <div>
       <div class="error-code">404</div>
 
-      <div class="text-h5 q-mt-sm opacity-75">Página não encontrada</div>
+      <div class="text-h5 q-mt-sm opacity-75">Page not found</div>
 
       <q-btn
         class="q-mt-lg"
@@ -11,7 +11,7 @@
         text-color="dark"
         unelevated
         to="/"
-        label="Voltar ao início"
+        label="Back to home"
         no-caps
       />
     </div>

@@ -33,7 +33,7 @@ const PHYSICS_CONSTANTS = {
   shotHighPowerThreshold: 0.34,
   spinMaxSpeedDivisor: 170,
   spinCurveForce: 85,
-  spinDecayPerSec: 0.25,
+  spinDecayPerSec: 1.35,
   passMinTargetDist: 16,
   passLeadSeconds: 0.22,
   passIdealDist: 210,
@@ -267,6 +267,8 @@ function applyBallSteal(
   const stealMag = Math.hypot(stealDirX, stealDirY) || 1;
   const stealSpeed = Math.max(150, Math.min(310, playerSpeed * 1.15 + 95));
 
+  ball.pos.x += (stealDirX / stealMag) * 6;
+  ball.pos.y += (stealDirY / stealMag) * 6;
   ball.vel.x = (stealDirX / stealMag) * stealSpeed;
   ball.vel.y = (stealDirY / stealMag) * stealSpeed;
 }
@@ -350,13 +352,11 @@ export function resolvePlayerBallCollision(
   const hasBall = ball.possessedByPlayerId === player.id;
   const opponentHasBall = Boolean(ball.possessedByPlayerId) && !hasBall;
 
-  // Desarme ativo: arranca a bola do adversário e empurra em direção ofensiva
   if (opponentHasBall && player.kickCooldown <= PHYSICS_CONSTANTS.stealCooldownThreshold) {
     applyBallSteal(player, ball, nx, ny, attackDirX, playerSpeed);
     return true;
   }
 
-  // Chute forte ou finalização quando acionado ou com potência alta
   if (
     (triggerShot || clampedPower > PHYSICS_CONSTANTS.shotHighPowerThreshold) &&
     (hasBall || !ball.possessedByPlayerId)
@@ -365,7 +365,6 @@ export function resolvePlayerBallCollision(
     return true;
   }
 
-  // Condução / tomada de posse quando a bola está solta ou já é do jogador
   if (player.kickCooldown <= 0 && (!ball.possessedByPlayerId || hasBall)) {
     claimBallPossession(player, ball, nx, ny, playerSpeed);
     return true;
@@ -479,7 +478,10 @@ function applyBallSpinCurve(ball: BallState, dt: number): void {
     ball.vel.y += perpY * curveForce;
   }
 
-  ball.spin *= Math.pow(PHYSICS_CONSTANTS.spinDecayPerSec, dt);
+  ball.spin *= Math.exp(-PHYSICS_CONSTANTS.spinDecayPerSec * dt);
+  if (Math.abs(ball.spin) < 0.005) {
+    ball.spin = 0;
+  }
 }
 
 function applyBallFrictionAndSpeedCap(ball: BallState, dt: number): void {
@@ -631,7 +633,7 @@ export function stepGoalCelebration(celebration: GoalCelebrationState, dt: numbe
     celebration.shakeIntensity - safeDt * PHYSICS_CONSTANTS.celebrationShakeDecayPerSec,
   );
 
-  const drag = Math.pow(PHYSICS_CONSTANTS.celebrationParticleDragPerSec, safeDt);
+  const drag = Math.exp(-PHYSICS_CONSTANTS.celebrationParticleDragPerSec * safeDt);
   const gravityDelta = PHYSICS_CONSTANTS.celebrationGravity * safeDt;
 
   for (const p of celebration.particles) {

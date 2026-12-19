@@ -24,6 +24,7 @@
               type="button"
               class="menu-option-btn"
               :class="{ 'is-active': currentMode === 'pve' }"
+              :disabled="isBusy"
               :aria-pressed="currentMode === 'pve'"
               @click="emit('select-mode', 'pve')"
             >
@@ -33,6 +34,7 @@
               type="button"
               class="menu-option-btn"
               :class="{ 'is-active': currentMode === 'pvp' }"
+              :disabled="isBusy"
               :aria-pressed="currentMode === 'pvp'"
               @click="emit('select-mode', 'pvp')"
             >
@@ -42,6 +44,7 @@
               type="button"
               class="menu-option-btn"
               :class="{ 'is-active': currentMode === 'tournament' }"
+              :disabled="isBusy"
               :aria-pressed="currentMode === 'tournament'"
               @click="emit('select-mode', 'tournament')"
             >
@@ -83,7 +86,7 @@
               type="button"
               class="menu-option-btn"
               :class="{ 'is-active': currentDifficulty === 'easy' }"
-              :disabled="currentMode === 'pvp'"
+              :disabled="isBusy || currentMode === 'pvp'"
               :aria-pressed="currentDifficulty === 'easy'"
               @click="emit('select-difficulty', 'easy')"
             >
@@ -93,7 +96,7 @@
               type="button"
               class="menu-option-btn"
               :class="{ 'is-active': currentDifficulty === 'medium' }"
-              :disabled="currentMode === 'pvp'"
+              :disabled="isBusy || currentMode === 'pvp'"
               :aria-pressed="currentDifficulty === 'medium'"
               @click="emit('select-difficulty', 'medium')"
             >
@@ -103,7 +106,7 @@
               type="button"
               class="menu-option-btn"
               :class="{ 'is-active': currentDifficulty === 'hard' }"
-              :disabled="currentMode === 'pvp'"
+              :disabled="isBusy || currentMode === 'pvp'"
               :aria-pressed="currentDifficulty === 'hard'"
               @click="emit('select-difficulty', 'hard')"
             >
@@ -121,6 +124,7 @@
               type="button"
               class="menu-option-btn"
               :class="{ 'is-active': currentDuration === 60 }"
+              :disabled="isBusy"
               :aria-pressed="currentDuration === 60"
               @click="emit('select-duration', 60)"
             >
@@ -130,6 +134,7 @@
               type="button"
               class="menu-option-btn"
               :class="{ 'is-active': currentDuration === 180 }"
+              :disabled="isBusy"
               :aria-pressed="currentDuration === 180"
               @click="emit('select-duration', 180)"
             >
@@ -139,6 +144,7 @@
               type="button"
               class="menu-option-btn"
               :class="{ 'is-active': currentDuration === 300 }"
+              :disabled="isBusy"
               :aria-pressed="currentDuration === 300"
               @click="emit('select-duration', 300)"
             >
@@ -147,7 +153,6 @@
           </div>
         </div>
 
-        <!-- Controls and rules -->
         <div class="menu-info-row">
           <div class="menu-info-box">
             <strong>
@@ -177,17 +182,20 @@
           <button
             type="button"
             class="menu-btn-primary menu-btn-primary--start play-match-inline"
+            :disabled="isBusy"
             @click="handlePlayClick"
           >
             {{ currentMode === 'tournament' ? 'Start Tournament' : 'Play Match' }}
           </button>
 
           <q-btn
+            type="button"
             color="deep-orange-9"
             text-color="white"
             label="Exit Game"
             unelevated
             no-caps
+            :disable="isBusy"
             class="exit-btn-inline"
             @click="exitGame"
           />
@@ -212,18 +220,34 @@
         </p>
 
         <div class="menu-stack">
-          <button type="button" class="menu-btn-primary" @click="emit('resume-match')">
+          <button
+            type="button"
+            class="menu-btn-primary"
+            :disabled="isBusy"
+            @click="emit('resume-match')"
+          >
             Resume Match
           </button>
-          <button type="button" class="menu-btn-secondary" @click="emit('restart-match')">
+          <button
+            type="button"
+            class="menu-btn-secondary"
+            :disabled="isBusy"
+            @click="emit('restart-match')"
+          >
             Restart Match
           </button>
-          <button type="button" class="menu-btn-ghost" @click="emit('exit-menu')">Main Menu</button>
+          <button
+            type="button"
+            class="menu-btn-ghost"
+            :disabled="isBusy"
+            @click="emit('exit-menu')"
+          >
+            Main Menu
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- Full-time modal -->
     <div
       v-else-if="hud.finished"
       class="menu-backdrop"
@@ -328,6 +352,7 @@
             v-if="hud.tournament?.canAdvanceNextMatch"
             type="button"
             class="menu-btn-primary"
+            :disabled="isBusy"
             @click="emit('advance-tournament')"
           >
             Next Tournament Match
@@ -336,14 +361,28 @@
             v-else-if="currentMode === 'tournament'"
             type="button"
             class="menu-btn-primary"
+            :disabled="isBusy"
             @click="emit('start-tournament')"
           >
             Play New Tournament
           </button>
-          <button v-else type="button" class="menu-btn-primary" @click="emit('restart-match')">
+          <button
+            v-else
+            type="button"
+            class="menu-btn-primary"
+            :disabled="isBusy"
+            @click="emit('restart-match')"
+          >
             Play Again
           </button>
-          <button type="button" class="menu-btn-ghost" @click="emit('exit-menu')">Main Menu</button>
+          <button
+            type="button"
+            class="menu-btn-ghost"
+            :disabled="isBusy"
+            @click="emit('exit-menu')"
+          >
+            Main Menu
+          </button>
         </div>
       </div>
     </div>
@@ -352,13 +391,11 @@
 
 <script setup lang="ts">
 import { computed, useId } from 'vue';
-import { useRouter } from 'vue-router';
 import type { DifficultyLevel, GameMode, SoccerHudSnapshot } from '../../game/soccer/soccerTypes';
-
-const router = useRouter();
 
 type HudOverlayProps = SoccerHudSnapshot & {
   matchDurationSeconds?: number;
+  isBusy?: boolean;
 };
 
 const props = defineProps<{
@@ -378,14 +415,12 @@ const emit = defineEmits<{
   'select-duration': [durationSeconds: number];
 }>();
 
-const exitGame = () => {
+const isBusy = computed(() => Boolean(props.hud.isBusy));
+
+function exitGame(): void {
+  if (isBusy.value) return;
   emit('exit-game');
-  window.close();
-  // Replace with your app's home route outside the game if different from '/'
-  if (router.currentRoute.value.path !== '/') {
-    router.push('/');
-  }
-};
+}
 
 const gradientId = `menuVictoryGold-${useId()}`;
 
@@ -413,6 +448,7 @@ const formattedBestDiff = computed(() => {
 });
 
 function handlePlayClick(): void {
+  if (isBusy.value) return;
   if (currentMode.value === 'tournament') {
     emit('start-tournament');
   } else {
@@ -446,6 +482,7 @@ function handlePlayClick(): void {
   color: #f8fafc;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
   box-sizing: border-box;
+  overflow-y: auto;
 }
 
 .menu-card--start {
@@ -755,8 +792,15 @@ function handlePlayClick(): void {
   padding: 6px 12px;
 }
 
-.menu-btn-primary:hover {
+.menu-btn-primary:hover:not(:disabled) {
   background: #15803d;
+}
+
+.menu-btn-primary:disabled,
+.menu-btn-secondary:disabled,
+.menu-btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .menu-btn-secondary {
@@ -766,7 +810,7 @@ function handlePlayClick(): void {
   font-weight: 700;
 }
 
-.menu-btn-secondary:hover {
+.menu-btn-secondary:hover:not(:disabled) {
   background: rgba(56, 189, 248, 0.26);
   border-color: rgba(125, 211, 252, 0.7);
 }
@@ -778,7 +822,7 @@ function handlePlayClick(): void {
   font-weight: 700;
 }
 
-.menu-btn-ghost:hover {
+.menu-btn-ghost:hover:not(:disabled) {
   background: rgba(51, 65, 85, 0.9);
   border-color: rgba(248, 250, 252, 0.45);
 }
@@ -791,7 +835,7 @@ function handlePlayClick(): void {
   outline-offset: 2px;
 }
 
-@media (max-height: 400px) {
+@media (max-height: 460px) {
   .menu-backdrop {
     padding: 4px;
     align-items: center;
@@ -814,6 +858,7 @@ function handlePlayClick(): void {
   }
 
   .menu-subtitle--start,
+  .menu-tournament-preview,
   .menu-info-row {
     display: none;
   }

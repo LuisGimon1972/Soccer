@@ -21,12 +21,14 @@ const emit = defineEmits<{
 
 const containerRef = ref<HTMLDivElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
+let resizeObserver: ResizeObserver | null = null;
+let rafId: number | null = null;
 
 function syncCanvasResolution(): void {
   const canvas = canvasRef.value;
   if (!canvas) return;
 
-  const dpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
+  const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
   const targetW = Math.round(PITCH_CONFIG.width * dpr);
   const targetH = Math.round(PITCH_CONFIG.height * dpr);
 
@@ -46,13 +48,34 @@ function syncCanvasResolution(): void {
   }
 }
 
+function scheduleSyncCanvasResolution(): void {
+  if (rafId !== null) return;
+  rafId = window.requestAnimationFrame(() => {
+    rafId = null;
+    syncCanvasResolution();
+  });
+}
+
 onMounted(() => {
   syncCanvasResolution();
-  window.addEventListener('resize', syncCanvasResolution);
+  window.addEventListener('resize', scheduleSyncCanvasResolution);
+
+  if (typeof ResizeObserver !== 'undefined' && containerRef.value) {
+    resizeObserver = new ResizeObserver(() => {
+      scheduleSyncCanvasResolution();
+    });
+    resizeObserver.observe(containerRef.value);
+  }
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', syncCanvasResolution);
+  window.removeEventListener('resize', scheduleSyncCanvasResolution);
+  if (rafId !== null) {
+    window.cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  resizeObserver?.disconnect();
+  resizeObserver = null;
 });
 
 defineExpose({
@@ -68,7 +91,7 @@ defineExpose({
   width: min(960px, 100%);
   max-width: 100%;
   max-height: 100%;
-  aspect-ratio: 960 / 600;
+  aspect-ratio: 960 / 540;
   margin: 0 auto;
   border-radius: 12px;
   overflow: hidden;

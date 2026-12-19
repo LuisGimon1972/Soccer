@@ -3,6 +3,7 @@ export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 export type TeamId = 'team1' | 'team2';
 export type PlayerRole = 'gk' | 'def' | 'mid' | 'fwd';
 export type KitVariant = 'default' | 'white' | 'yellow';
+export type SoccerPhase = 'menu' | 'playing' | 'paused' | 'goal' | 'full_time';
 
 export interface Vec2 {
   x: number;
@@ -98,6 +99,7 @@ export interface TournamentHudSnapshot extends OpponentVisualMeta {
 }
 
 export interface SoccerHudSnapshot extends OpponentVisualMeta {
+  phase?: SoccerPhase;
   running: boolean;
   paused: boolean;
   finished: boolean;

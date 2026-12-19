@@ -43,7 +43,7 @@ function getOpponentSlot(humanSlot: TeamId): TeamId {
 function createHumanEntrant(teamSlot: TeamId): TournamentEntrant {
   return {
     id: 'p1-human',
-    name: 'P1 (VOCÊ)',
+    name: 'P1 (YOU)',
     isHuman: true,
     teamSlot,
     kit: 'default',
@@ -63,7 +63,7 @@ function createTitanAiEntrant(teamSlot: TeamId): TournamentEntrant {
 function createAtlasWhiteAiEntrant(teamSlot: TeamId): TournamentEntrant {
   return {
     id: 'cpu-atlas-fila3',
-    name: 'ATLAS (FILA 3)',
+    name: 'ATLAS (ROW 3)',
     isHuman: false,
     teamSlot,
     kit: 'white',
@@ -73,7 +73,7 @@ function createAtlasWhiteAiEntrant(teamSlot: TeamId): TournamentEntrant {
 function createFinalYellowAiEntrant(teamSlot: TeamId): TournamentEntrant {
   return {
     id: 'cpu-final-fila0',
-    name: 'FINAL • FILA 0 (AMARELO)',
+    name: 'FINAL • ROW 0 (YELLOW)',
     isHuman: false,
     teamSlot,
     kit: 'yellow',
@@ -129,7 +129,7 @@ export function createFourTeamKnockout(humanSlot: TeamId = 'team2'): TournamentS
   const secondMatch = createMatch(
     'sf2',
     'semifinal_2',
-    'SEMIFINAL 2 • ATLAS (FILA 3)',
+    'SEMIFINAL 2 • ATLAS (ROW 3)',
     createAtlasWhiteAiEntrant(cpuSlot),
     humanEntrant,
   );
@@ -137,7 +137,7 @@ export function createFourTeamKnockout(humanSlot: TeamId = 'team2'): TournamentS
   const finalMatch = createMatch(
     'final',
     'final',
-    'FINAL DO TORNEIO • FILA 0',
+    'TOURNAMENT FINAL • ROW 0',
     createFinalYellowAiEntrant(cpuSlot),
     humanEntrant,
   );
@@ -166,7 +166,7 @@ export function resolveTournamentMatchResult(
   current.homeScore = team1Score;
   current.awayScore = team2Score;
 
-  // Em empates, mantemos a mesma regra anterior (team2 vence) caso não haja desempate prévio
+  // Ties keep the previous fallback rule (team2 wins) when no tiebreaker occurred
   const team1Won = team1Score > team2Score;
   const winner = team1Won ? current.home : current.away;
   const loser = team1Won ? current.away : current.home;

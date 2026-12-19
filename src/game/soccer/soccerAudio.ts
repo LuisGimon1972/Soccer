@@ -20,10 +20,15 @@ export class SoccerAudioController {
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted: boolean = this.loadMutedPreference();
+  private adMuted = false;
   private masterVolume: number = AUDIO_CONFIG.defaultMasterGain;
 
+  private isEffectivelyMuted(): boolean {
+    return this.muted || this.adMuted;
+  }
+
   private getTargetGain(): number {
-    return this.muted ? AUDIO_CONFIG.mutedGainFloor : this.masterVolume;
+    return this.isEffectivelyMuted() ? AUDIO_CONFIG.mutedGainFloor : this.masterVolume;
   }
 
   private applyMasterGain(smoothingTime = 0.015): void {
@@ -32,7 +37,7 @@ export class SoccerAudioController {
   }
 
   public async unlock(): Promise<void> {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || this.adMuted) return;
 
     if (!this.ctx) {
       const AudioCtx =
@@ -122,17 +127,25 @@ export class SoccerAudioController {
     this.applyMasterGain(0.015);
   }
 
+  public setAdMuted(muted: boolean): void {
+    this.adMuted = muted;
+    this.applyMasterGain(0.01);
+    if (muted && this.ctx && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
+
   public toggleMute(): boolean {
     this.setMuted(!this.muted);
     return this.muted;
   }
 
   public play(effect: SoccerSoundEffect): void {
-    if (this.muted || typeof window === 'undefined') return;
+    if (this.isEffectivelyMuted() || typeof window === 'undefined') return;
 
     if (!this.ctx || this.ctx.state === 'suspended') {
       void this.unlock().then(() => {
-        if (!this.muted && this.ctx && this.ctx.state === 'running') {
+        if (!this.isEffectivelyMuted() && this.ctx && this.ctx.state === 'running') {
           this.scheduleEffect(effect);
         }
       });
@@ -154,14 +167,12 @@ export class SoccerAudioController {
   }
 
   private playKickEffect(now: number): void {
-    // Grave encorpado + impacto seco da bola
     this.tone(185, 52, now, 0.11, 'triangle', 0.34);
     this.tone(110, 38, now + 0.008, 0.13, 'sine', 0.32);
     this.noiseBurst(now, 0.055, 950, 'bandpass', 0.28);
   }
 
   private playGoalEffect(now: number): void {
-    // Fanfarra de gol + vibração de torcida
     this.noiseBurst(now, 0.85, 1150, 'bandpass', 0.14);
     this.tone(523.25, 523.25, now, 0.15, 'triangle', 0.24);
     this.tone(659.25, 659.25, now + 0.12, 0.15, 'triangle', 0.25);
@@ -260,7 +271,6 @@ export class SoccerAudioController {
     osc.connect(mainGain);
     mainGain.connect(out);
 
-    // Leve fluxo de ar junto ao apito
     this.noiseBurst(startTime, duration * 0.9, startFreq * 1.15, 'bandpass', gainPeak * 0.28);
 
     lfo.start(startTime);

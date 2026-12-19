@@ -5,6 +5,7 @@ import type { GameMode, SoccerInputState } from '../game/soccer/soccerTypes';
 export interface UseSoccerControlsOptions {
   getMode: () => GameMode;
   isMatchActive?: () => boolean;
+  isInputBlocked?: () => boolean;
   onInputsChange: (p1: SoccerInputState, p2: SoccerInputState) => void;
 }
 
@@ -14,14 +15,22 @@ const PREVENT_DEFAULT_CODES = new Set([
   'ArrowDown',
   'ArrowLeft',
   'ArrowRight',
+  'ShiftLeft',
+  'ShiftRight',
   'ControlLeft',
   'ControlRight',
-  'ShiftRight',
 ]);
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
 
 export function useSoccerControls({
   getMode,
   isMatchActive,
+  isInputBlocked,
   onInputsChange,
 }: UseSoccerControlsOptions) {
   const heldCodes = new Set<string>();
@@ -40,7 +49,8 @@ export function useSoccerControls({
   let touchPassJustPressed = false;
 
   function buildP1Input(): SoccerInputState {
-    const isPve = getMode() === 'pve';
+    const mode = getMode();
+    const isPve = mode === 'pve';
 
     const keyX = (heldCodes.has('KeyD') ? 1 : 0) - (heldCodes.has('KeyA') ? 1 : 0);
     const keyY = (heldCodes.has('KeyS') ? 1 : 0) - (heldCodes.has('KeyW') ? 1 : 0);
@@ -101,65 +111,7 @@ export function useSoccerControls({
     touchPassJustPressed = false;
   }
 
-  function handleKeyDown(event: KeyboardEvent): void {
-    const activeMatch = isMatchActive ? isMatchActive() : true;
-    if (activeMatch && PREVENT_DEFAULT_CODES.has(event.code)) {
-      event.preventDefault();
-    }
-
-    const wasAlreadyPressed = heldCodes.has(event.code) || event.repeat;
-    heldCodes.add(event.code);
-
-    if (!wasAlreadyPressed) {
-      if (event.code === 'KeyQ' || event.code === 'KeyE') {
-        p1SwitchPlayer = true;
-      }
-      if (event.code === 'KeyX' || event.code === 'KeyC') {
-        p1PassJustPressed = true;
-      }
-
-      if (event.code === 'ShiftRight' && getMode() === 'pve') {
-        p1PassJustPressed = true;
-      }
-
-      if (event.code === 'ControlLeft' || event.code === 'ControlRight') {
-        if (getMode() === 'pve' || event.code === 'ControlLeft') {
-          p1SwitchPlayer = true;
-        } else {
-          p2SwitchPlayer = true;
-        }
-      }
-
-      if (event.code === 'Slash') {
-        p2SwitchPlayer = true;
-      }
-      if (event.code === 'Period' || event.code === 'KeyM') {
-        p2PassJustPressed = true;
-      }
-    }
-
-    emitNow();
-  }
-
-  function handleKeyUp(event: KeyboardEvent): void {
-    const activeMatch = isMatchActive ? isMatchActive() : true;
-    if (activeMatch && PREVENT_DEFAULT_CODES.has(event.code)) {
-      event.preventDefault();
-    }
-
-    const wasPressed = heldCodes.delete(event.code);
-
-    if (event.code === 'Space' && wasPressed) {
-      p1KickJustReleased = true;
-    }
-    if (event.code === 'Enter' && wasPressed) {
-      p2KickJustReleased = true;
-    }
-
-    emitNow();
-  }
-
-  function handleWindowBlur(): void {
+  function resetAllInputs(): void {
     const hadSpace = heldCodes.has('Space');
     const hadEnter = heldCodes.has('Enter');
     const hadTouchKick = touchKickHeld;
@@ -177,18 +129,104 @@ export function useSoccerControls({
     emitNow();
   }
 
+  function handleKeyDown(event: KeyboardEvent): void {
+    if (isEditableTarget(event.target)) return;
+
+    if (isInputBlocked?.()) {
+      if (PREVENT_DEFAULT_CODES.has(event.code)) {
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (event.metaKey || event.altKey) return;
+
+    const activeMatch = isMatchActive ? isMatchActive() : true;
+    if (activeMatch && PREVENT_DEFAULT_CODES.has(event.code)) {
+      event.preventDefault();
+    }
+
+    const wasAlreadyPressed = heldCodes.has(event.code) || event.repeat;
+    heldCodes.add(event.code);
+
+    if (!wasAlreadyPressed) {
+      const mode = getMode();
+
+      if (event.code === 'KeyQ' || event.code === 'KeyE') {
+        p1SwitchPlayer = true;
+      }
+      if (event.code === 'KeyX' || event.code === 'KeyC') {
+        p1PassJustPressed = true;
+      }
+      if (event.code === 'ShiftRight' && mode === 'pve') {
+        p1PassJustPressed = true;
+      }
+      if (event.code === 'ControlLeft' || event.code === 'ControlRight') {
+        if (mode === 'pve' || event.code === 'ControlLeft') {
+          p1SwitchPlayer = true;
+        } else {
+          p2SwitchPlayer = true;
+        }
+      }
+      if (event.code === 'Slash') {
+        p2SwitchPlayer = true;
+      }
+      if (event.code === 'Period' || event.code === 'KeyM') {
+        p2PassJustPressed = true;
+      }
+    }
+
+    emitNow();
+  }
+
+  function handleKeyUp(event: KeyboardEvent): void {
+    if (isEditableTarget(event.target)) return;
+
+    if (isInputBlocked?.()) {
+      if (PREVENT_DEFAULT_CODES.has(event.code)) {
+        event.preventDefault();
+      }
+      return;
+    }
+
+    const activeMatch = isMatchActive ? isMatchActive() : true;
+    if (activeMatch && PREVENT_DEFAULT_CODES.has(event.code)) {
+      event.preventDefault();
+    }
+
+    const wasPressed = heldCodes.delete(event.code);
+
+    if (event.code === 'Space' && wasPressed) {
+      p1KickJustReleased = true;
+    }
+    if (event.code === 'Enter' && wasPressed) {
+      p2KickJustReleased = true;
+    }
+
+    emitNow();
+  }
+
+  function handleVisibilityChange(): void {
+    if (document.hidden) {
+      resetAllInputs();
+    }
+  }
+
   function setTouchDirection(x: number, y: number): void {
+    if (isInputBlocked?.()) return;
     touchMoveX = Math.max(-1, Math.min(1, x));
     touchMoveY = Math.max(-1, Math.min(1, y));
     emitNow();
   }
 
   function setTouchSprint(active: boolean): void {
+    if (isInputBlocked?.()) return;
     touchSprint = active;
     emitNow();
   }
 
   function setTouchKickHeld(held: boolean): void {
+    if (isInputBlocked?.()) return;
     const wasHeld = touchKickHeld;
     touchKickHeld = held;
     if (wasHeld && !held) {
@@ -198,11 +236,13 @@ export function useSoccerControls({
   }
 
   function triggerTouchPass(): void {
+    if (isInputBlocked?.()) return;
     touchPassJustPressed = true;
     emitNow();
   }
 
   function triggerTouchSwitch(): void {
+    if (isInputBlocked?.()) return;
     p1SwitchPlayer = true;
     emitNow();
   }
@@ -210,18 +250,21 @@ export function useSoccerControls({
   onMounted(() => {
     window.addEventListener('keydown', handleKeyDown, { passive: false });
     window.addEventListener('keyup', handleKeyUp, { passive: false });
-    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('blur', resetAllInputs);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
   });
 
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('keyup', handleKeyUp);
-    window.removeEventListener('blur', handleWindowBlur);
+    window.removeEventListener('blur', resetAllInputs);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
     heldCodes.clear();
   });
 
   return {
     emitNow,
+    resetAllInputs,
     setTouchDirection,
     setTouchSprint,
     setTouchKickHeld,

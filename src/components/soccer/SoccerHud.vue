@@ -6,7 +6,7 @@
         <strong class="score-num">{{ hud.player1Score }}</strong>
         <span class="score-sep">-</span>
         <strong class="score-num">{{ hud.player2Score }}</strong>
-        <span class="team-label" :class="p2ColorClass">
+        <span class="team-label team-opponent" :class="p2ColorClass">
           {{ hud.mode === 'pvp' ? 'P2' : hud.opponentName || 'AI' }}
         </span>
       </div>
@@ -37,6 +37,8 @@
         type="button"
         class="hud-btn"
         :aria-pressed="hud.isMuted"
+        :aria-label="hud.isMuted ? 'Unmute sound' : 'Mute sound'"
+        :title="hud.isMuted ? 'Sound: Off' : 'Sound: On'"
         @click="emit('toggle-mute')"
       >
         {{ hud.isMuted ? 'Sound: Off' : 'Sound: On' }}
@@ -46,6 +48,7 @@
         v-if="hud.running || hud.paused"
         type="button"
         class="hud-btn"
+        :aria-label="hud.paused ? 'Resume match' : 'Pause match'"
         @click="emit('toggle-pause')"
       >
         {{ hud.paused ? 'Resume' : 'Pause' }}
@@ -55,6 +58,7 @@
         v-if="hud.running || hud.paused || hud.finished"
         type="button"
         class="hud-btn"
+        aria-label="Restart match"
         @click="emit('restart')"
       >
         Restart
@@ -64,6 +68,7 @@
         v-if="hud.running || hud.paused || hud.finished"
         type="button"
         class="hud-btn danger"
+        aria-label="Exit to menu"
         @click="emit('exit')"
       >
         Exit
@@ -142,6 +147,7 @@ const difficultyLabel = computed(() => {
   gap: 6px;
   width: 100%;
   max-width: 960px;
+  min-width: 0;
   margin: 0 auto;
   padding: 5px 8px;
   border-radius: 10px;
@@ -161,7 +167,17 @@ const difficultyLabel = computed(() => {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
+  min-width: 0;
   gap: 5px;
+}
+
+.hud-left {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.hud-right {
+  flex-shrink: 0;
 }
 
 .score-pill,
@@ -176,10 +192,22 @@ const difficultyLabel = computed(() => {
   border: 1px solid rgba(148, 163, 184, 0.16);
 }
 
+.score-pill {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
 .team-label {
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.team-opponent {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
 }
 
 .team-label.blue {
@@ -212,6 +240,7 @@ const difficultyLabel = computed(() => {
   font-size: 11px;
   font-weight: 700;
   color: #f8fafc;
+  white-space: nowrap;
 }
 
 .stat-value.urgent {
@@ -251,6 +280,7 @@ const difficultyLabel = computed(() => {
 .hud-btn {
   flex-shrink: 0;
   white-space: nowrap;
+  min-height: 28px;
   padding: 4px 8px;
   border-radius: 7px;
   border: 1px solid rgba(148, 163, 184, 0.28);
@@ -259,6 +289,7 @@ const difficultyLabel = computed(() => {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
   box-sizing: border-box;
   transition:
     background 0.15s ease,
@@ -279,10 +310,14 @@ const difficultyLabel = computed(() => {
   background: rgba(127, 29, 29, 0.55);
 }
 
-@media (max-width: 720px), (max-height: 400px) {
+@media (max-width: 720px), (max-height: 460px) {
   .hud-center,
   .hud-best {
     display: none;
+  }
+
+  .team-opponent {
+    max-width: 64px;
   }
 
   .soccer-hud {

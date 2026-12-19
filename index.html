@@ -1,10 +1,14 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
   <head>
-    <title><%= 'Soccer Evolution Game' %></title>
+    <title>Soccer Evolution Game</title>
 
     <meta charset="utf-8" />
-    <meta name="description" content="<%= productDescription %>" />
+    <meta name="language" content="en" />
+    <meta
+      name="description"
+      content="Fast-paced arcade soccer game with matches, knockout rounds, and touch and keyboard controls."
+    />
     <meta name="format-detection" content="telephone=no" />
     <meta name="msapplication-tap-highlight" content="no" />
     <meta
@@ -12,11 +16,13 @@
       content="user-scalable=no, initial-scale=1, maximum-scale=1, minimum-scale=1, width=device-width<% if (ctx.mode.cordova || ctx.mode.capacitor) { %>, viewport-fit=cover<% } %>"
     />
 
-    <link rel="icon" type="image/png" sizes="128x128" href="icons/favicon-128x128.png" />
-    <link rel="icon" type="image/png" sizes="96x96" href="icons/favicon-96x96.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16x16.png" />
-    <link rel="icon" type="image/x-icon" href="logosoccer.ico" />
+    <link rel="icon" type="image/png" sizes="128x128" href="./icons/favicon-128x128.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="./icons/favicon-96x96.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="./icons/favicon-16x16.png" />
+    <link rel="icon" type="image/x-icon" href="./logosoccer.ico" />
+
+    <script src="https://integration.gamepix.com/sdk/v3/gamepix.sdk.js"></script>
   </head>
   <body>
     <!-- quasar:entry-point -->

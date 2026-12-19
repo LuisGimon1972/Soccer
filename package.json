@@ -1,8 +1,8 @@
 {
-  "name": "solitairegame",
+  "name": "soccer-evolution-game",
   "version": "0.0.1",
-  "description": "A Quasar Project",
-  "productName": "Quasar App",
+  "description": "4v4 arcade soccer game with Human vs AI, Human vs Human, and Golden Goal knockout mode.",
+  "productName": "Soccer Evolution Game",
   "author": "Luis Manuel <luisgimonsgbr@gmail.com>",
   "type": "module",
   "private": true,
