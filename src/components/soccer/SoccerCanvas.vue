@@ -6,7 +6,7 @@
       :height="PITCH_CONFIG.height"
       class="soccer-canvas"
       draggable="false"
-      aria-label="Soccer Evolution Game pitch canvas"
+      aria-label="Football Lege pitch canvas"
     />
   </div>
 </template>

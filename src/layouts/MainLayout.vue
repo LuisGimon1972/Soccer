@@ -2,7 +2,7 @@
   <q-layout view="lHh Lpr lFf" class="soccer-layout">
     <q-header elevated class="bg-primary text-white">
       <q-toolbar class="soccer-toolbar">
-        <q-toolbar-title class="soccer-toolbar-title"> Soccer Evolution Game </q-toolbar-title>
+        <q-toolbar-title class="soccer-toolbar-title">Soccer Retro Game</q-toolbar-title>
         <div class="soccer-dev-credit">Dev. Luis Manuel Gimón</div>
       </q-toolbar>
     </q-header>

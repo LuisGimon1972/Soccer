@@ -12,7 +12,7 @@
           <span class="menu-badge">4v4 ARCADE • HORIZONTAL PITCH</span>
         </div>
 
-        <h1 id="menu-start-title" class="menu-title menu-title--start">Soccer Evolution Game</h1>
+        <h1 id="menu-start-title" class="menu-title menu-title--start">Football Legends Game</h1>
         <p class="menu-subtitle menu-subtitle--start">
           3 outfield + 1 GK per team • Non-contact referee • Fast arcade action
         </p>

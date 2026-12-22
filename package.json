@@ -1,8 +1,8 @@
 {
-  "name": "soccer-evolution-game",
+  "name": "soccer-retro-game",
   "version": "0.0.1",
-  "description": "4v4 arcade soccer game with Human vs AI, Human vs Human, and Golden Goal knockout mode.",
-  "productName": "Soccer Evolution Game",
+  "description": "4v4 arcade football game with Human vs AI, Human vs Human, and Golden Goal knockout mode.",
+  "productName": "Soccer Retro Game",
   "author": "Luis Manuel <luisgimonsgbr@gmail.com>",
   "type": "module",
   "private": true,
