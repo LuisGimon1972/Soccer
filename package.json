@@ -1,8 +1,8 @@
 {
-  "name": "soccer-retro-game",
+  "name": "football-legends-game",
   "version": "0.0.1",
   "description": "4v4 arcade football game with Human vs AI, Human vs Human, and Golden Goal knockout mode.",
-  "productName": "Soccer Retro Game",
+  "productName": "Football Legends Game",
   "author": "Luis Manuel <luisgimonsgbr@gmail.com>",
   "type": "module",
   "private": true,
