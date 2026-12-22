@@ -11,7 +11,11 @@ import SoccerGamePage from 'pages/SoccerGamePage.vue';
 <style scoped>
 .soccer-entry-page {
   width: 100%;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 </style>

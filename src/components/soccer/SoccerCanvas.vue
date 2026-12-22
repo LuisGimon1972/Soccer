@@ -6,7 +6,7 @@
       :height="PITCH_CONFIG.height"
       class="soccer-canvas"
       draggable="false"
-      aria-label="Football Lege pitch canvas"
+      aria-label="Football Legend pitch canvas"
     />
   </div>
 </template>
@@ -88,8 +88,9 @@ defineExpose({
 <style scoped>
 .soccer-canvas-shell {
   position: relative;
-  width: min(960px, 100%);
-  max-width: 100%;
+  width: auto;
+  height: 100%;
+  max-width: min(960px, 100%);
   max-height: 100%;
   aspect-ratio: 960 / 540;
   margin: 0 auto;

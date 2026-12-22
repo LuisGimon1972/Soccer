@@ -44,6 +44,13 @@ export interface UseGamePixOptions {
   adTimeoutMs?: number;
 }
 
+function resolveLocale(): GamePixLocale {
+  if (typeof navigator === 'undefined') return 'en';
+  const lang = (navigator.language || 'en').slice(0, 2).toLowerCase();
+  if (lang === 'pt' || lang === 'es' || lang === 'de') return lang;
+  return 'en';
+}
+
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {
   return new Promise((resolve) => {
     let settled = false;
@@ -84,6 +91,7 @@ export function useGamePix(options: UseGamePixOptions = {}) {
   let lastScoreSent: number | null = null;
   let lastLevelSent: number | null = null;
   let lastInterstitialAt = 0;
+  let lastHappyMomentAt = 0;
 
   function sdk(): GamePixSdkApi | undefined {
     if (typeof window === 'undefined') return undefined;
@@ -106,7 +114,7 @@ export function useGamePix(options: UseGamePixOptions = {}) {
   }
 
   function init(): void {
-    locale.value = 'en';
+    locale.value = resolveLocale();
     gameLoading(100);
     loaded();
   }
@@ -114,6 +122,9 @@ export function useGamePix(options: UseGamePixOptions = {}) {
   function gameplayStart(): void {
     const api = sdk();
     if (!api) return;
+    if (!loadedSent) {
+      loaded();
+    }
     if (!gameplayActive) {
       gameplayActive = true;
       api.gameplayStart?.();
@@ -143,6 +154,9 @@ export function useGamePix(options: UseGamePixOptions = {}) {
   }
 
   function happyMoment(): void {
+    const now = Date.now();
+    if (now - lastHappyMomentAt < 1500) return;
+    lastHappyMomentAt = now;
     sdk()?.happyMoment?.();
   }
 
@@ -155,68 +169,84 @@ export function useGamePix(options: UseGamePixOptions = {}) {
     updateScore(score);
   }
 
-  function syncPhase(phase: GamePixPhase | string): void {
-    if (phase === 'playing') {
+  function syncPhase(phase: GamePixPhase | (string & {})): void {
+    const normalized = phase.trim().toLowerCase();
+
+    if (normalized === 'playing') {
       gameplayStart();
       return;
     }
 
-    gameplayStop();
-
-    if (phase === 'goal' || phase === 'level_complete' || phase === 'victory') {
-      happyMoment();
+    if (
+      normalized === 'paused' ||
+      normalized === 'halftime' ||
+      normalized === 'full_time' ||
+      normalized === 'game_over' ||
+      normalized === 'menu'
+    ) {
+      gameplayStop();
+      return;
     }
+
+    if (normalized === 'goal' || normalized === 'level_complete' || normalized === 'victory') {
+      gameplayStop();
+      happyMoment();
+      return;
+    }
+    gameplayStop();
   }
 
   async function showInterstitial(): Promise<void> {
     const api = sdk();
-    if (!api?.interstitialAd || isShowingAd.value) return;
+    const interstitialAd = api?.interstitialAd;
+    if (!interstitialAd || isShowingAd.value) return;
 
     const now = Date.now();
     if (now - lastInterstitialAt < interstitialCooldownMs) return;
 
     isShowingAd.value = true;
-    lastInterstitialAt = now;
+    options.onMuteAudio?.();
     options.onPauseGame?.();
     options.onPauseForAd?.();
-    options.onMuteAudio?.();
 
+    let completed = false;
     try {
-      await withTimeout(Promise.resolve(api.interstitialAd()), adTimeoutMs);
+      const result = await withTimeout(Promise.resolve(interstitialAd.call(api)), adTimeoutMs);
+      completed = result !== null;
     } finally {
-      options.onUnmuteAudio?.();
+      if (completed) {
+        lastInterstitialAt = Date.now();
+      }
       options.onResumeAfterAd?.();
       options.onResumeGame?.();
+      options.onUnmuteAudio?.();
       isShowingAd.value = false;
     }
   }
 
   async function showRewarded(): Promise<boolean> {
     const api = sdk();
-    if (!api?.rewardAd || isShowingAd.value) return false;
+    const rewardAd = api?.rewardAd;
+    if (!rewardAd || isShowingAd.value) return false;
 
     isShowingAd.value = true;
+    options.onMuteAudio?.();
     options.onPauseGame?.();
     options.onPauseForAd?.();
-    options.onMuteAudio?.();
 
-    let rewarded = false;
     try {
-      const result = await withTimeout(Promise.resolve(api.rewardAd()), adTimeoutMs);
+      const result = await withTimeout(Promise.resolve(rewardAd.call(api)), adTimeoutMs);
       if (result && typeof result === 'object') {
         const record = result as { reward?: unknown; success?: unknown };
-        rewarded = Boolean(record.reward ?? record.success);
-      } else {
-        rewarded = Boolean(result);
+        return Boolean(record.reward ?? record.success);
       }
+      return Boolean(result);
     } finally {
-      options.onUnmuteAudio?.();
       options.onResumeAfterAd?.();
       options.onResumeGame?.();
+      options.onUnmuteAudio?.();
       isShowingAd.value = false;
     }
-
-    return rewarded;
   }
 
   return {

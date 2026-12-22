@@ -465,10 +465,9 @@ function handlePlayClick(): void {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
-  overflow: auto;
-  background: rgba(2, 6, 23, 0.72);
-  backdrop-filter: blur(3px);
+  padding: 6px;
+  overflow: hidden;
+  background: rgba(2, 6, 23, 0.78);
   box-sizing: border-box;
 }
 
@@ -847,6 +846,11 @@ function handlePlayClick(): void {
     border-radius: 10px;
   }
 
+  .menu-card--modal {
+    padding: 8px 10px;
+    border-radius: 10px;
+  }
+
   .menu-badge {
     padding: 1px 6px;
     font-size: 8.5px;
@@ -861,6 +865,46 @@ function handlePlayClick(): void {
   .menu-tournament-preview,
   .menu-info-row {
     display: none;
+  }
+
+  .menu-trophy-stage {
+    min-height: 60px;
+    margin: 4px 0 2px;
+  }
+
+  .menu-trophy-glow svg {
+    width: 52px;
+    height: 52px;
+  }
+
+  .menu-final-score {
+    margin: 4px 0 2px;
+    font-size: 18px;
+  }
+
+  .menu-tournament-results {
+    max-height: 68px;
+    overflow-y: auto;
+    margin: 4px 0 6px;
+    padding: 4px 6px;
+    font-size: 9.5px;
+  }
+
+  .menu-best-diff {
+    margin-bottom: 6px;
+    font-size: 10px;
+  }
+
+  .menu-stack {
+    gap: 5px;
+  }
+
+  .menu-btn-primary,
+  .menu-btn-secondary,
+  .menu-btn-ghost {
+    min-height: 28px;
+    padding: 4px 10px;
+    font-size: 11px;
   }
 
   .menu-block {

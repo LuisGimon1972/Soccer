@@ -241,6 +241,7 @@ function syncGameplayLifecycle(active: boolean): void {
   }
 }
 
+// Dentro de setEngineMutedSafe:
 function setEngineMutedSafe(muted: boolean): void {
   const engine = engineRef.value;
   if (!engine) return;
@@ -249,7 +250,6 @@ function setEngineMutedSafe(muted: boolean): void {
   } else if (hud.value.isMuted !== muted) {
     engine.toggleMute();
   }
-  hud.value.isMuted = muted;
 }
 
 const gamepix = useGamePix({
@@ -575,12 +575,7 @@ function handleGlobalKeyDown(event: KeyboardEvent): void {
 }
 
 function resolveCanvasElement(): HTMLCanvasElement | null {
-  const comp = canvasComponentRef.value as
-    | (InstanceType<typeof SoccerCanvas> & {
-        canvasRef?: HTMLCanvasElement | null;
-        $el?: Element | null;
-      })
-    | null;
+  const comp = canvasComponentRef.value;
 
   if (comp?.canvasRef instanceof HTMLCanvasElement) {
     return comp.canvasRef;
@@ -652,7 +647,7 @@ onMounted(() => {
     }
   });
 
-  engineRef.value = createdEngine as unknown as SoccerPageEngine;
+  engineRef.value = createdEngine;
   emitNow();
 });
 
@@ -677,26 +672,47 @@ onBeforeUnmount(() => {
   height: 100%;
   max-height: 100%;
   min-height: 0;
-  padding: 12px 14px 104px;
+  padding: clamp(4px, 1vh, 10px) clamp(6px, 1.5vw, 14px);
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  gap: clamp(4px, 0.8vh, 8px);
   background: radial-gradient(circle at top, #132238 0%, #070b12 72%);
   color: #f8fafc;
   box-sizing: border-box;
   overflow: hidden;
 }
 
+.soccer-page :deep(.soccer-hud),
+.soccer-page > :first-child {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 960px;
+}
+
 .stage-wrapper {
   position: relative;
+  flex: 1 1 auto;
   width: 100%;
   max-width: 960px;
   min-height: 0;
   margin: 0 auto;
   border-radius: 12px;
-  overflow: visible;
+  overflow: hidden;
   box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stage-wrapper :deep(canvas) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
 }
 
 .soccer-page :deep(button) {
@@ -715,8 +731,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  gap: 8px;
+  padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
   touch-action: none;
   user-select: none;
@@ -725,9 +741,9 @@ onBeforeUnmount(() => {
 
 .mobile-dpad {
   display: grid;
-  grid-template-columns: repeat(3, 45px);
-  grid-template-rows: repeat(2, 45px);
-  gap: 4px;
+  grid-template-columns: repeat(3, 40px);
+  grid-template-rows: repeat(2, 40px);
+  gap: 3px;
   align-items: center;
   justify-items: center;
   pointer-events: auto;
@@ -741,92 +757,86 @@ onBeforeUnmount(() => {
 .dpad-slot--left {
   grid-column: 1;
   grid-row: 2;
-  transform: translate(5px, -7px);
 }
 
 .dpad-slot--down {
   grid-column: 2;
   grid-row: 2;
-  transform: translateY(-7px);
 }
 
 .dpad-slot--right {
   grid-column: 3;
   grid-row: 2;
-  transform: translate(-6px, -7px);
 }
 
 .dpad-btn {
-  width: 45px;
-  height: 45px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
 .mobile-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(78px, auto));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(64px, auto));
+  gap: 6px;
   pointer-events: auto;
 }
 
 .mobile-action-btn {
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 12px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 11px;
   font-weight: 800;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
 .mobile-action-btn--kick {
-  min-height: 46px;
+  min-height: 38px;
 }
 
 @media (max-height: 460px) {
   .soccer-page {
-    padding: 6px 10px 76px;
-    gap: 4px;
+    padding: 4px 8px;
+    gap: 3px;
   }
 
   .mobile-controls-overlay {
-    padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
   }
 
   .mobile-dpad {
-    grid-template-columns: repeat(3, 36px);
-    grid-template-rows: repeat(2, 36px);
+    grid-template-columns: repeat(3, 34px);
+    grid-template-rows: repeat(2, 34px);
   }
 
   .dpad-btn {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
   }
 
   .mobile-action-btn {
-    min-height: 34px;
-    padding: 0 8px;
-    font-size: 11px;
+    min-height: 32px;
+    padding: 0 7px;
+    font-size: 10px;
   }
 }
 
 @media (max-width: 480px) {
   .soccer-page {
-    padding: 10px 10px 104px;
-  }
-
-  .mobile-controls-overlay {
-    padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px;
   }
 
   .mobile-actions {
-    grid-template-columns: repeat(2, minmax(68px, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(60px, 1fr));
+    gap: 5px;
   }
 
   .mobile-action-btn {
-    min-height: 40px;
-    padding: 0 8px;
-    font-size: 11px;
+    min-height: 34px;
+    padding: 0 7px;
+    font-size: 10px;
   }
 }
 </style>

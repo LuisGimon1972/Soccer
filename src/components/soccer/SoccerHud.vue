@@ -317,7 +317,22 @@ const difficultyLabel = computed(() => {
   }
 
   .team-opponent {
-    max-width: 64px;
+    max-width: 56px;
+  }
+
+  .score-pill,
+  .stat-pill {
+    padding: 2px 5px;
+    gap: 3px;
+  }
+
+  .score-num {
+    font-size: 12px;
+    min-width: 10px;
+  }
+
+  .stat-value {
+    font-size: 10px;
   }
 
   .soccer-hud {
@@ -325,9 +340,14 @@ const difficultyLabel = computed(() => {
     gap: 4px;
   }
 
+  .hud-group {
+    gap: 3px;
+  }
+
   .hud-btn {
-    padding: 3px 6px;
-    font-size: 10px;
+    min-height: 24px;
+    padding: 2px 5px;
+    font-size: 9.5px;
   }
 }
 </style>
