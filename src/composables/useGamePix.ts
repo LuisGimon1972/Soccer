@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, getCurrentScope, onScopeDispose } from 'vue';
 
 export type GamePixLocale = 'de' | 'en' | 'es' | 'pt';
 
@@ -13,23 +13,40 @@ export type GamePixPhase =
   | 'game_over'
   | 'victory';
 
+interface GamePixAdResult {
+  success: boolean;
+  message?: string;
+}
+
 export interface GamePixSdkApi {
-  gameLoading?: (progress: number) => void;
-  loaded?: () => void;
-  gameAction?: () => void;
-  gameplayStart?: () => void;
-  gameplayStop?: () => void;
-  updateScore?: (score: number) => void;
-  updateLevel?: (level: number) => void;
-  happyMoment?: () => void;
-  interstitialAd?: () => Promise<unknown>;
-  rewardAd?: () => Promise<unknown>;
+  lifecycle?: {
+    loading?: (progress: number) => number | void;
+    loaded?: () => Promise<unknown>;
+    gameStart?: () => boolean;
+  };
+
+  ads?: {
+    interstitial?: () => Promise<GamePixAdResult>;
+    reward?: () => Promise<GamePixAdResult>;
+  };
+
+  events?: {
+    on?: (event: string, callback: () => void) => (() => void) | void;
+
+    off?: (event: string, callback: () => void) => void;
+  };
+
+  happyMoment?: (type?: string) => void;
+  sadMoment?: (type?: string) => void;
+  lang?: () => string;
 }
 
 declare global {
   interface Window {
     GamePix?: GamePixSdkApi;
-    gpx?: () => GamePixSdkApi;
+    GamePixConfig?: {
+      lifecycle?: 'manual';
+    };
   }
 }
 
@@ -46,37 +63,14 @@ export interface UseGamePixOptions {
 
 function resolveLocale(): GamePixLocale {
   if (typeof navigator === 'undefined') return 'en';
+
   const lang = (navigator.language || 'en').slice(0, 2).toLowerCase();
-  if (lang === 'pt' || lang === 'es' || lang === 'de') return lang;
+
+  if (lang === 'pt' || lang === 'es' || lang === 'de') {
+    return lang;
+  }
+
   return 'en';
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve(null);
-      }
-    }, timeoutMs);
-
-    Promise.resolve(promise)
-      .then((value) => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          resolve(value);
-        }
-      })
-      .catch(() => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          resolve(null);
-        }
-      });
-  });
 }
 
 export function useGamePix(options: UseGamePixOptions = {}) {
@@ -84,80 +78,234 @@ export function useGamePix(options: UseGamePixOptions = {}) {
   const isShowingAd = ref(false);
 
   const interstitialCooldownMs = options.interstitialCooldownMs ?? 45_000;
+
   const adTimeoutMs = options.adTimeoutMs ?? 15_000;
 
+  let initialized = false;
+  let destroyed = false;
   let loadedSent = false;
   let gameplayActive = false;
+
   let lastScoreSent: number | null = null;
   let lastLevelSent: number | null = null;
+
   let lastInterstitialAt = 0;
   let lastHappyMomentAt = 0;
 
+  let paused = false;
+  let adInProgress = false;
+
+  let unsubscribePause: (() => void) | void;
+  let unsubscribeResume: (() => void) | void;
+
+  let loadingPromise: Promise<void> | null = null;
+
   function sdk(): GamePixSdkApi | undefined {
     if (typeof window === 'undefined') return undefined;
-    if (typeof window.gpx === 'function') {
-      return window.gpx();
-    }
+
     return window.GamePix;
   }
 
-  function gameLoading(progress: number): void {
-    const clamped = Math.max(0, Math.min(100, Math.round(progress)));
-    sdk()?.gameLoading?.(clamped);
+  function isManualLifecycle(): boolean {
+    return typeof window !== 'undefined' && window.GamePixConfig?.lifecycle === 'manual';
   }
 
-  function loaded(): void {
+  // =====================================================
+  // PAUSA E RETOMADA
+  // =====================================================
+
+  function pauseGame(): void {
+    if (paused || destroyed) return;
+
+    paused = true;
+
+    try {
+      options.onMuteAudio?.();
+      options.onPauseGame?.();
+      options.onPauseForAd?.();
+    } catch (error) {
+      console.error('[GamePix] Erro ao pausar:', error);
+    }
+  }
+
+  function resumeGame(): void {
+    if (!paused || destroyed) return;
+
+    paused = false;
+
+    try {
+      options.onResumeAfterAd?.();
+      options.onResumeGame?.();
+      options.onUnmuteAudio?.();
+    } catch (error) {
+      console.error('[GamePix] Erro ao retomar:', error);
+    }
+  }
+
+  function registerEvents(): void {
     const api = sdk();
-    if (!api || loadedSent) return;
-    loadedSent = true;
-    api.loaded?.();
+
+    if (typeof api?.events?.on !== 'function') {
+      console.warn('[GamePix] API de eventos indisponível.');
+      return;
+    }
+
+    unsubscribePause = api.events.on('pause', pauseGame);
+
+    unsubscribeResume = api.events.on('resume', resumeGame);
+
+    console.info('[GamePix] Eventos pause/resume registrados.');
+  }
+
+  // =====================================================
+  // INICIALIZAÇÃO
+  // =====================================================
+
+  function gameLoading(progress: number): void {
+    if (!isManualLifecycle()) return;
+
+    const api = sdk();
+
+    if (!api?.lifecycle?.loading) return;
+
+    const value = Math.max(0, Math.min(100, Math.round(progress)));
+
+    api.lifecycle.loading(value);
+  }
+
+  async function loaded(): Promise<void> {
+    if (loadedSent || destroyed) return;
+
+    if (loadingPromise) {
+      return loadingPromise;
+    }
+
+    const api = sdk();
+
+    if (!api) {
+      console.warn('[GamePix] SDK não encontrado.');
+      return;
+    }
+
+    if (!isManualLifecycle()) {
+      loadedSent = true;
+      return;
+    }
+
+    if (!api.lifecycle?.loaded) {
+      console.warn('[GamePix] lifecycle.loaded indisponível.');
+      return;
+    }
+
+    loadingPromise = (async () => {
+      try {
+        await api.lifecycle!.loaded!();
+
+        if (!destroyed) {
+          loadedSent = true;
+
+          console.info('[GamePix] Carregamento concluído.');
+        }
+      } catch (error) {
+        console.error('[GamePix] Erro no carregamento:', error);
+      }
+    })();
+
+    try {
+      await loadingPromise;
+    } finally {
+      loadingPromise = null;
+    }
   }
 
   function init(): void {
+    if (initialized || destroyed) return;
+
+    const api = sdk();
+
+    if (!api) {
+      console.warn('[GamePix] SDK não disponível. Verifique o index.html.');
+      return;
+    }
+
+    initialized = true;
+
     locale.value = resolveLocale();
-    gameLoading(100);
-    loaded();
+
+    registerEvents();
+
+    if (isManualLifecycle()) {
+      gameLoading(100);
+      void loaded();
+    } else {
+      loadedSent = true;
+    }
+
+    console.info('[GamePix] SDK v3 inicializado.', {
+      ads: Boolean(api.ads),
+      interstitial: typeof api.ads?.interstitial === 'function',
+      reward: typeof api.ads?.reward === 'function',
+      lifecycle: Boolean(api.lifecycle),
+      events: Boolean(api.events),
+    });
   }
 
+  // =====================================================
+  // GAMEPLAY
+  // =====================================================
+
   function gameplayStart(): void {
+    if (destroyed || gameplayActive) return;
+
+    if (!initialized) init();
+
+    gameplayActive = true;
+
     const api = sdk();
-    if (!api) return;
-    if (!loadedSent) {
-      loaded();
-    }
-    if (!gameplayActive) {
-      gameplayActive = true;
-      api.gameplayStart?.();
-      api.gameAction?.();
+
+    if (isManualLifecycle() && typeof api?.lifecycle?.gameStart === 'function') {
+      if (loadedSent) {
+        api.lifecycle.gameStart();
+      } else {
+        void loaded().then(() => {
+          if (!destroyed && gameplayActive && loadedSent) {
+            sdk()?.lifecycle?.gameStart?.();
+          }
+        });
+      }
     }
   }
 
   function gameplayStop(): void {
-    const api = sdk();
-    if (!api) return;
-    if (gameplayActive) {
-      gameplayActive = false;
-      api.gameplayStop?.();
-    }
+    gameplayActive = false;
   }
 
   function updateScore(score: number): void {
-    if (!Number.isFinite(score) || score === lastScoreSent) return;
+    if (!Number.isFinite(score)) return;
+    if (score === lastScoreSent) return;
+
     lastScoreSent = score;
-    sdk()?.updateScore?.(score);
   }
 
   function updateLevel(levelNumber: number): void {
-    if (!Number.isFinite(levelNumber) || levelNumber === lastLevelSent) return;
+    if (!Number.isFinite(levelNumber)) return;
+    if (levelNumber === lastLevelSent) return;
+
     lastLevelSent = levelNumber;
-    sdk()?.updateLevel?.(levelNumber);
   }
 
   function happyMoment(): void {
     const now = Date.now();
+
     if (now - lastHappyMomentAt < 1500) return;
+
     lastHappyMomentAt = now;
-    sdk()?.happyMoment?.();
+
+    try {
+      sdk()?.happyMoment?.();
+    } catch (error) {
+      console.warn('[GamePix] Erro em happyMoment:', error);
+    }
   }
 
   function notifyHappyMoment(): void {
@@ -177,92 +325,257 @@ export function useGamePix(options: UseGamePixOptions = {}) {
       return;
     }
 
-    if (
-      normalized === 'paused' ||
-      normalized === 'halftime' ||
-      normalized === 'full_time' ||
-      normalized === 'game_over' ||
-      normalized === 'menu'
-    ) {
-      gameplayStop();
-      return;
-    }
+    gameplayStop();
 
     if (normalized === 'goal' || normalized === 'level_complete' || normalized === 'victory') {
-      gameplayStop();
       happyMoment();
-      return;
     }
-    gameplayStop();
   }
+
+  // =====================================================
+  // VERIFICAÇÃO DO SDK
+  // =====================================================
+
+  async function ensureReady(): Promise<boolean> {
+    if (destroyed) return false;
+
+    if (!initialized) {
+      init();
+    }
+
+    const api = sdk();
+
+    if (!api) return false;
+
+    if (isManualLifecycle() && !loadedSent) {
+      await loaded();
+    }
+
+    return !isManualLifecycle() || loadedSent;
+  }
+
+  // =====================================================
+  // ANÚNCIO INTERSTITIAL
+  // =====================================================
 
   async function showInterstitial(): Promise<void> {
+    if (destroyed || adInProgress || isShowingAd.value) {
+      return;
+    }
+
+    // MOCK: somente durante desenvolvimento.
+    // Nenhum anúncio real é solicitado neste bloco.
+    if (import.meta.env.DEV) {
+      adInProgress = true;
+      isShowingAd.value = true;
+
+      console.info('[GamePix MOCK] Anúncio interstitial simulado');
+
+      try {
+        pauseGame();
+
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 1500);
+        });
+      } finally {
+        resumeGame();
+
+        isShowingAd.value = false;
+        adInProgress = false;
+      }
+
+      console.info('[GamePix MOCK] Simulação concluída');
+
+      return;
+    }
+
+    const ready = await ensureReady();
+
+    if (!ready) {
+      console.warn('[GamePix] SDK não está pronto para anúncios.');
+      return;
+    }
+
     const api = sdk();
-    const interstitialAd = api?.interstitialAd;
-    if (!interstitialAd || isShowingAd.value) return;
+
+    if (typeof api?.ads?.interstitial !== 'function') {
+      console.warn('[GamePix] ads.interstitial indisponível.');
+      return;
+    }
 
     const now = Date.now();
-    if (now - lastInterstitialAt < interstitialCooldownMs) return;
 
+    if (lastInterstitialAt > 0 && now - lastInterstitialAt < interstitialCooldownMs) {
+      console.info('[GamePix] Interstitial ignorado pelo cooldown.');
+      return;
+    }
+
+    if (adInProgress) return;
+
+    adInProgress = true;
     isShowingAd.value = true;
-    options.onMuteAudio?.();
-    options.onPauseGame?.();
-    options.onPauseForAd?.();
 
-    let completed = false;
+    let diagnosticTimer: ReturnType<typeof setTimeout> | undefined;
+
     try {
-      const result = await withTimeout(Promise.resolve(interstitialAd.call(api)), adTimeoutMs);
-      completed = result !== null;
-    } finally {
-      if (completed) {
-        lastInterstitialAt = Date.now();
+      console.info('[GamePix] Solicitando anúncio interstitial...');
+
+      if (adTimeoutMs > 0) {
+        diagnosticTimer = setTimeout(() => {
+          console.warn('[GamePix] Solicitação ainda pendente após', adTimeoutMs, 'ms.');
+        }, adTimeoutMs);
       }
-      options.onResumeAfterAd?.();
-      options.onResumeGame?.();
-      options.onUnmuteAudio?.();
+
+      const result = await api.ads.interstitial();
+
+      console.info('[GamePix] Resultado interstitial:', result);
+
+      if (result?.success === true) {
+        lastInterstitialAt = Date.now();
+
+        console.info('[GamePix] Fluxo interstitial concluído.');
+      } else {
+        console.warn('[GamePix] Anúncio não exibido:', result?.message ?? 'Motivo não informado.');
+      }
+    } catch (error) {
+      console.error('[GamePix] Erro no interstitial:', error);
+    } finally {
+      if (diagnosticTimer) {
+        clearTimeout(diagnosticTimer);
+      }
+
+      adInProgress = false;
       isShowingAd.value = false;
     }
   }
 
-  async function showRewarded(): Promise<boolean> {
-    const api = sdk();
-    const rewardAd = api?.rewardAd;
-    if (!rewardAd || isShowingAd.value) return false;
+  // =====================================================
+  // ANÚNCIO RECOMPENSADO
+  // =====================================================
 
+  async function showRewarded(): Promise<boolean> {
+    if (destroyed || adInProgress || isShowingAd.value) {
+      return false;
+    }
+
+    // MOCK: simula uma recompensa no desenvolvimento.
+    if (import.meta.env.DEV) {
+      adInProgress = true;
+      isShowingAd.value = true;
+
+      console.info('[GamePix MOCK] Anúncio recompensado simulado');
+
+      try {
+        pauseGame();
+
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 1500);
+        });
+
+        console.info('[GamePix MOCK] Recompensa simulada');
+
+        return true;
+      } finally {
+        resumeGame();
+
+        isShowingAd.value = false;
+        adInProgress = false;
+      }
+    }
+
+    const ready = await ensureReady();
+
+    if (!ready) return false;
+
+    const api = sdk();
+
+    if (typeof api?.ads?.reward !== 'function') {
+      console.warn('[GamePix] ads.reward indisponível.');
+      return false;
+    }
+
+    if (adInProgress) return false;
+
+    adInProgress = true;
     isShowingAd.value = true;
-    options.onMuteAudio?.();
-    options.onPauseGame?.();
-    options.onPauseForAd?.();
 
     try {
-      const result = await withTimeout(Promise.resolve(rewardAd.call(api)), adTimeoutMs);
-      if (result && typeof result === 'object') {
-        const record = result as { reward?: unknown; success?: unknown };
-        return Boolean(record.reward ?? record.success);
+      console.info('[GamePix] Solicitando anúncio recompensado...');
+
+      const result = await api.ads.reward();
+
+      console.info('[GamePix] Resultado rewarded:', result);
+
+      if (result?.success === true) {
+        return true;
       }
-      return Boolean(result);
+
+      console.warn(
+        '[GamePix] Recompensa não concedida:',
+        result?.message ?? 'Anúncio não concluído.',
+      );
+
+      return false;
+    } catch (error) {
+      console.error('[GamePix] Erro no rewarded:', error);
+
+      return false;
     } finally {
-      options.onResumeAfterAd?.();
-      options.onResumeGame?.();
-      options.onUnmuteAudio?.();
+      adInProgress = false;
       isShowingAd.value = false;
     }
+  }
+
+  // =====================================================
+  // LIMPEZA
+  // =====================================================
+
+  function destroy(): void {
+    if (destroyed) return;
+
+    if (typeof unsubscribePause === 'function') {
+      unsubscribePause();
+    } else {
+      sdk()?.events?.off?.('pause', pauseGame);
+    }
+
+    if (typeof unsubscribeResume === 'function') {
+      unsubscribeResume();
+    } else {
+      sdk()?.events?.off?.('resume', resumeGame);
+    }
+
+    destroyed = true;
+    initialized = false;
+    gameplayActive = false;
+  }
+
+  if (getCurrentScope()) {
+    onScopeDispose(destroy);
   }
 
   return {
     locale,
     isShowingAd,
+
     init,
+    destroy,
+
     gameLoading,
     loaded,
+
     gameplayStart,
     gameplayStop,
+
     updateScore,
     updateLevel,
+
     happyMoment,
     notifyHappyMoment,
+
     syncProgress,
     syncPhase,
+
     showInterstitial,
     showRewarded,
   };
